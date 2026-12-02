@@ -52,7 +52,7 @@ dotnet run
 - `GET /info` → название, версия, среда и время запуска сервера.
 - Готовые запросы для проверки — в `backend/backend.http` (в PyCharm кнопка ▶ слева от запроса) и коллекция Postman `docs/api-collection/tasks.postman_collection.json` (Import → файл → Run collection).
 
-**Данные пока хранятся в памяти сервера.** После перезапуска (`Ctrl+C`, `dotnet run`) список задач снова пустой, а номера начинаются с `SAR-2026-0001`. Учётные записи и пользователи — тестовые данные, они создаются заново при каждом запуске. База данных PostgreSQL появится в ЛР10.
+**Данные пока хранятся в памяти сервера.** После перезапуска (`Ctrl+C`, `dotnet run`) список задач снова пустой, а номера начинаются с `SAR-2026-0001`. Учётные записи и пользователи — тестовые данные, они создаются заново при каждом запуске. Схема и учебные данные PostgreSQL готовы в ЛР9. Подключение сервера к базе — в ЛР10.
 
 ### Адреса API (ЛР8)
 
@@ -72,6 +72,27 @@ dotnet run
 - `id`, `number`, `status` и автора задаёт сервер: если клиент их пришлёт, они игнорируются. Входа в систему пока нет, поэтому автор новых задач — тестовый аналитик `2` Иванова А. С.
 - Удаления (`DELETE`) нет: задача отменяется статусом `Cancelled`.
 - Неожиданный сбой → `500` с общим сообщением, без подробностей; причина пишется одной строкой в лог сервера.
+
+## Учебная база PostgreSQL (ЛР9)
+
+Нужен запущенный PostgreSQL и доступные в терминале `createdb` и `psql`. Если PostgreSQL 17 установлен в стандартную папку Windows, добавьте его в PATH текущего окна Git Bash:
+
+```bash
+export PATH="/c/Program Files/PostgreSQL/17/bin:$PATH"
+```
+
+Из корня репозитория выполните команды ниже. При необходимости замените `postgres` своим локальным пользователем PostgreSQL. Пароль вводится в терминале по запросу.
+
+```bash
+createdb -h localhost -U postgres -E UTF8 risk_tasks_lab09
+psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/schema.sql
+psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/seed.sql
+psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/queries.sql
+```
+
+`createdb` выполняется один раз. Повторные запуски схемы сохраняют существующие таблицы, а повторное заполнение пропускает строки с уже существующими логинами и номерами задач. Чтобы проверить создание с нуля, создайте ещё одну учебную БД с отдельным именем и используйте её в аргументе `-d`.
+
+В pgAdmin создайте `risk_tasks_lab09`, откройте для неё Query Tool и выполните те же три файла по порядку. Для просмотра результатов запускайте каждый запрос из `queries.sql` отдельно.
 
 ## Документы
 
@@ -132,3 +153,10 @@ dotnet run
 - [backend/Data/InMemoryStore.cs](backend/Data/InMemoryStore.cs) — хранилище в памяти и тестовые данные
 - [docs/api-collection/tasks.postman_collection.json](docs/api-collection/tasks.postman_collection.json) — коллекция запросов: `201`, `400`, `404`, `409`
 - [docs/reports/lab-08.md](docs/reports/lab-08.md) — отчёт: проверки, лог неожиданной ошибки
+
+### ЛР9. PostgreSQL и SQL
+
+- [db/schema.sql](db/schema.sql) — таблицы, ключи, ограничения и индексы.
+- [db/seed.sql](db/seed.sql) — учебные учётки, пользователи и задачи всех четырёх статусов.
+- [db/queries.sql](db/queries.sql) — фильтр с сортировкой, `JOIN` и `GROUP BY`.
+- [docs/reports/lab-09.md](docs/reports/lab-09.md) — результаты запуска, проверка `CHECK` и сохранения данных.
