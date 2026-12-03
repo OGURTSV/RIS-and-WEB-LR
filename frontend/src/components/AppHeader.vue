@@ -1,12 +1,42 @@
+<script setup>
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { errorMessage } from '../api/client.js'
+import { currentUser, logout } from '../services/auth.js'
+
+const router = useRouter()
+const pending = ref(false)
+const errorText = ref('')
+const roleLabels = {
+  Analyst: 'Аналитик ИБ',
+  Coordinator: 'Координатор',
+  SysAdmin: 'Системный администратор',
+}
+
+async function signOut() {
+  pending.value = true
+  errorText.value = ''
+  try {
+    await logout()
+    await router.replace({ name: 'login' })
+  } catch (error) {
+    errorText.value = errorMessage(error)
+  } finally {
+    pending.value = false
+  }
+}
+</script>
+
 <template>
   <header class="app-header">
     <p class="app-title">Риски сервисных учётных записей AD</p>
-    <!-- router-link меняет адрес без перезагрузки страницы; активной ссылке Vue Router сам ставит aria-current="page" -->
-    <nav aria-label="Разделы">
+    <nav v-if="currentUser" aria-label="Разделы">
+      <span class="user">{{ currentUser.fullName }} · {{ roleLabels[currentUser.role] }}</span>
       <router-link to="/">Задачи</router-link>
-      <router-link to="/new">Создать задачу</router-link>
-      <router-link to="/login">Вход</router-link>
+      <router-link v-if="currentUser.role === 'Analyst'" to="/new">Создать задачу</router-link>
+      <button type="button" :disabled="pending" @click="signOut">Выйти</button>
     </nav>
+    <p v-if="errorText" class="error" role="alert">{{ errorText }}</p>
   </header>
 </template>
 
@@ -30,8 +60,11 @@
 nav {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
+
+.user { font-size: 0.9rem; }
 
 a {
   padding: 6px 14px;

@@ -13,7 +13,7 @@ public enum UserRole
     SysAdmin,
 }
 
-/// <summary>Пользователь системы (docs/data-model.md, 2.3). Вход появится позже.</summary>
+/// <summary>Пользователь системы (docs/data-model.md, 2.3).</summary>
 public class User
 {
     public int Id { get; set; }

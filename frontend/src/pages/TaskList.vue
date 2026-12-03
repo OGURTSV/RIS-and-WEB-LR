@@ -1,8 +1,11 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 
 import TaskTable from '../components/TaskTable.vue'
-import { getTasks, errorMessage } from '../api/tasks.js'
+import { getTasks } from '../api/tasks.js'
+import { errorMessage } from '../api/client.js'
+import { currentUser } from '../services/auth.js'
+import { statusLabels } from '../labels.js'
 import { items } from '../tasksStore.js'
 
 // Одно поле состояния: 'loading' | 'empty' | 'data' | 'error'.
@@ -10,18 +13,28 @@ import { items } from '../tasksStore.js'
 // никогда не видны одновременно.
 const state = ref('loading')
 const loadError = ref('')
+const filters = ref({ status: '', overdue: false })
+let requestNumber = 0
 
 async function load() {
+  const number = ++requestNumber
   state.value = 'loading'
   try {
-    items.value = await getTasks()
-    state.value = items.value.length > 0 ? 'data' : 'empty'
+    const tasks = await getTasks(filters.value)
+    if (number !== requestNumber) return
+    items.value = tasks
+    state.value = tasks.length > 0 ? 'data' : 'empty'
   } catch (error) {
-    console.error(error)
+    if (number !== requestNumber) return
     loadError.value = errorMessage(error)
     state.value = 'error'
   }
 }
+
+onUnmounted(() => {
+  requestNumber++
+  items.value = []
+})
 
 // Загружаем список каждый раз при открытии страницы «/»
 onMounted(load)
@@ -30,6 +43,15 @@ onMounted(load)
 <template>
   <main aria-labelledby="list-heading">
     <h1 id="list-heading">Задачи по устранению рисков</h1>
+    <form v-if="currentUser?.role === 'Coordinator'" class="filters" @submit.prevent="load">
+      <label for="status-filter">Статус</label>
+      <select id="status-filter" v-model="filters.status">
+        <option value="">Все</option>
+        <option v-for="(label, code) in statusLabels" :key="code" :value="code">{{ label }}</option>
+      </select>
+      <label><input v-model="filters.overdue" type="checkbox" /> Только просроченные</label>
+      <button type="submit" :disabled="state === 'loading'">Применить</button>
+    </form>
 
     <p v-if="state === 'loading'" class="state" role="status">Загружаем задачи…</p>
 
@@ -39,7 +61,7 @@ onMounted(load)
     </div>
 
     <p v-else-if="state === 'empty'" class="state">
-      Задач пока нет. <router-link to="/new">Создать первую задачу</router-link>
+      Задач пока нет. <router-link v-if="currentUser?.role === 'Analyst'" to="/new">Создать первую задачу</router-link>
     </p>
 
     <!-- state === 'data': массив из tasksStore.js передаём таблице через prop -->
@@ -48,6 +70,8 @@ onMounted(load)
 </template>
 
 <style scoped>
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+
 .state {
   padding: 16px;
   color: #52606d;

@@ -1,11 +1,41 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
+using backend.Auth;
 using backend.Data;
+using backend.Models;
 using backend.Services;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+var seedDemoPasswords = args.Contains(DemoPasswords.Command);
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg != DemoPasswords.Command).ToArray());
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "RiskTasks.Session";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromHours(2);
+        options.SlidingExpiration = false;
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
 // ---- Регистрация сервисов (DI) ----
 
@@ -34,7 +64,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "ИС «Учёт и оценка рисков сервисных учётных записей AD» — API",
         Version = "v1",
-        Description = "ЛР10: задачи и справочник учётных записей в PostgreSQL.",
+        Description = "ЛР11: вход, права ролей и задачи в PostgreSQL.",
     });
     var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFile));
@@ -54,6 +84,11 @@ builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<IServiceAccountService, ServiceAccountService>();
 
 var app = builder.Build();
+if (seedDemoPasswords)
+{
+    await DemoPasswords.SetAsync(app);
+    return;
+}
 
 // ---- Обработка запросов ----
 
@@ -72,6 +107,8 @@ if (app.Environment.IsDevelopment())
 }
 
 // Адреса контроллеров: /health, /info, /api/tasks…, /api/service-accounts
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 
 app.Run();

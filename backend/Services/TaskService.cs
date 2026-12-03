@@ -1,3 +1,4 @@
+using backend.Auth;
 using backend.Data;
 using backend.Dtos;
 using backend.Models;
@@ -8,32 +9,52 @@ namespace backend.Services;
 /// <summary>Правила процесса и сохранение задач в PostgreSQL.</summary>
 public class TaskService(AppDbContext db) : ITaskService
 {
-    // Фиксированный аналитик до добавления входа. Логин одинаков в обоих учебных seed.
-    private const string DemoAuthorLogin = "ivanova";
-
-    public async Task<IReadOnlyList<TaskResponse>> GetAllAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TaskResponse>> GetAllAsync(
+        CurrentUser actor, RiskTaskStatus? status, bool overdue, CancellationToken cancellationToken)
     {
-        var tasks = await WithDetails().AsNoTracking().OrderBy(t => t.Id).ToListAsync(cancellationToken);
+        var query = WithDetails().AsNoTracking();
+        query = actor.Role switch
+        {
+            UserRole.Analyst => query.Where(t => t.CreatedByUserId == actor.Id),
+            UserRole.SysAdmin => query.Where(t => t.AssigneeUserId == actor.Id),
+            UserRole.Coordinator => query,
+            _ => query.Where(t => false),
+        };
+        if (status is { } filter)
+            query = query.Where(t => t.Status == filter);
+        if (overdue)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            query = query.Where(t => t.DueDate < today &&
+                (t.Status == RiskTaskStatus.New || t.Status == RiskTaskStatus.InProgress));
+        }
+
+        var tasks = await query.OrderBy(t => t.Id).ToListAsync(cancellationToken);
         return tasks.Select(ToResponse).ToList();
     }
 
-    public async Task<TaskResponse?> GetByIdAsync(int id, CancellationToken cancellationToken)
+    public async Task<TaskResult> GetByIdAsync(int id, CurrentUser actor, CancellationToken cancellationToken)
     {
         var task = await WithDetails().AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
-        return task is null ? null : ToResponse(task);
+        if (task is null)
+            return TaskResult.NotFound($"Задача с id = {id} не найдена.");
+
+        return CanRead(task, actor)
+            ? TaskResult.Ok(ToResponse(task))
+            : TaskResult.Forbidden("Эта задача недоступна текущему пользователю.");
     }
 
-    public async Task<TaskResult> CreateAsync(CreateTaskRequest request, CancellationToken cancellationToken)
+    public async Task<TaskResult> CreateAsync(
+        CreateTaskRequest request, CurrentUser actor, CancellationToken cancellationToken)
     {
         var accountId = request.ServiceAccountId!.Value;
         var account = await db.ServiceAccounts.FindAsync([accountId], cancellationToken);
         if (account is null)
             return TaskResult.Invalid("serviceAccountId", $"Учётная запись с id = {accountId} не найдена.");
 
-        var author = await db.Users.SingleOrDefaultAsync(
-            u => u.Login == DemoAuthorLogin && u.Role == UserRole.Analyst, cancellationToken);
-        if (author is null)
-            throw new InvalidOperationException("В учебной базе отсутствует аналитик ivanova. Выполните db/seed.sql.");
+        var author = await db.Users.FindAsync([actor.Id], cancellationToken);
+        if (author?.Role != UserRole.Analyst)
+            return TaskResult.Forbidden("Создавать задачи может только аналитик ИБ.");
 
         var now = UtcNowForDatabase();
         var task = new RiskTask
@@ -54,14 +75,18 @@ public class TaskService(AppDbContext db) : ITaskService
         db.RiskTasks.Add(task);
         await db.SaveChangesAsync(cancellationToken);
         task.Number = $"SAR-{now.Year}-{task.Id:D4}";
+        AddHistory(task, actor, "Created", null, task.Status.ToString());
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return TaskResult.Ok(ToResponse(task));
     }
 
-    public async Task<TaskResult> AssignAsync(int id, AssignTaskRequest request, CancellationToken cancellationToken)
+    public async Task<TaskResult> AssignAsync(
+        int id, AssignTaskRequest request, CurrentUser actor, CancellationToken cancellationToken)
     {
+        if (actor.Role != UserRole.Coordinator)
+            return TaskResult.Forbidden("Назначать исполнителя может только координатор.");
         var task = await FindAsync(id, cancellationToken);
         if (task is null)
             return TaskResult.NotFound($"Задача с id = {id} не найдена.");
@@ -81,14 +106,16 @@ public class TaskService(AppDbContext db) : ITaskService
         if (user.Id == task.CreatedByUserId)
             return TaskResult.Conflict("Автор задачи не может быть назначен её исполнителем.");
 
+        var oldAssignment = FormatAssignment(task.AssigneeUserId, task.DueDate);
         task.AssigneeUser = user;
         task.DueDate = request.DueDate;
         task.UpdatedAt = UtcNowForDatabase();
+        AddHistory(task, actor, "Assigned", oldAssignment, FormatAssignment(user.Id, task.DueDate));
         return await SaveUpdateAsync(task, cancellationToken);
     }
 
     public async Task<TaskResult> ChangeStatusAsync(
-        int id, ChangeTaskStatusRequest request, CancellationToken cancellationToken)
+        int id, ChangeTaskStatusRequest request, CurrentUser actor, CancellationToken cancellationToken)
     {
         if (!Enum.GetNames<RiskTaskStatus>().Contains(request.Status))
             return TaskResult.Invalid("status", "Допустимые статусы: New, InProgress, Closed, Cancelled.");
@@ -98,7 +125,17 @@ public class TaskService(AppDbContext db) : ITaskService
         if (task is null)
             return TaskResult.NotFound($"Задача с id = {id} не найдена.");
 
+        if (!CanRead(task, actor))
+            return TaskResult.Forbidden("Изменять можно только свою задачу.");
+
         var from = task.Status;
+        if (actor.Role != UserRole.SysAdmin && newStatus != RiskTaskStatus.Cancelled)
+            return TaskResult.Forbidden("Эта роль может только отменять задачи.");
+        if (actor.Role == UserRole.SysAdmin && from == RiskTaskStatus.New && newStatus == RiskTaskStatus.Cancelled)
+            return TaskResult.Forbidden("Исполнитель может отменить задачу в работе.");
+        if (actor.Role == UserRole.Analyst && (from != RiskTaskStatus.New || task.AssigneeUserId is not null))
+            return TaskResult.Conflict("Аналитик может отменить свою новую задачу до назначения исполнителя.");
+
         var allowed = (from, newStatus) switch
         {
             (RiskTaskStatus.New, RiskTaskStatus.InProgress) => true,
@@ -110,9 +147,6 @@ public class TaskService(AppDbContext db) : ITaskService
         if (!allowed)
             return TaskResult.Conflict($"Переход из статуса {from} в {newStatus} запрещён.");
 
-        if (newStatus == RiskTaskStatus.InProgress && task.AssigneeUserId is null)
-            return TaskResult.Conflict("Нельзя взять задачу в работу, пока не назначен исполнитель.");
-
         if (newStatus == RiskTaskStatus.Closed)
         {
             if (string.IsNullOrWhiteSpace(request.Result))
@@ -122,8 +156,33 @@ public class TaskService(AppDbContext db) : ITaskService
 
         task.Status = newStatus;
         task.UpdatedAt = UtcNowForDatabase();
+        AddHistory(task, actor, "StatusChanged", from.ToString(), newStatus.ToString());
         return await SaveUpdateAsync(task, cancellationToken);
     }
+
+    private static bool CanRead(RiskTask task, CurrentUser actor) => actor.Role switch
+    {
+        UserRole.Analyst => task.CreatedByUserId == actor.Id,
+        UserRole.SysAdmin => task.AssigneeUserId == actor.Id,
+        UserRole.Coordinator => true,
+        _ => false,
+    };
+
+    private void AddHistory(RiskTask task, CurrentUser actor, string action, string? oldValue, string? newValue)
+    {
+        db.TaskHistory.Add(new TaskHistory
+        {
+            TaskId = task.Id,
+            ChangedByUserId = actor.Id,
+            Action = action,
+            OldValue = oldValue,
+            NewValue = newValue,
+            ChangedAt = task.UpdatedAt,
+        });
+    }
+
+    private static string? FormatAssignment(int? id, DateOnly? due) =>
+        id is null ? null : due is null ? id.Value.ToString() : $"{id} / {due:yyyy-MM-dd}";
 
     // PostgreSQL хранит микросекунды. Ответ на запись совпадает с последующим чтением.
     private static DateTimeOffset UtcNowForDatabase()

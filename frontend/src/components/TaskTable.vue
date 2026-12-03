@@ -16,11 +16,12 @@ defineProps({
           <th scope="col">Заголовок</th>
           <th scope="col">Учётная запись</th>
           <th scope="col">Статус</th>
+          <th scope="col">Срок</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="task in items" :key="task.id">
-          <td>{{ task.number }}</td>
+          <td><router-link :to="{ name: 'task-details', params: { id: task.id } }">{{ task.number }}</router-link></td>
           <td>{{ task.title }}</td>
           <!-- имя учётки приходит в ответе сервера (serviceAccountName) -->
           <td>{{ task.serviceAccountName }}</td>
@@ -29,9 +30,10 @@ defineProps({
               {{ statusLabels[task.status] }}
             </span>
           </td>
+          <td>{{ task.dueDate ?? '—' }}</td>
         </tr>
         <tr v-if="items.length === 0">
-          <td colspan="4" class="empty">Задач пока нет</td>
+          <td colspan="5" class="empty">Задач пока нет</td>
         </tr>
       </tbody>
     </table>

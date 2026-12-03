@@ -1,4 +1,5 @@
 using backend.Dtos;
+using Microsoft.AspNetCore.Authorization;
 using backend.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -6,6 +7,7 @@ namespace backend.Controllers;
 
 /// <summary>Справочник сервисных учётных записей AD (только чтение).</summary>
 [ApiController]
+[Authorize]
 [Route("api/service-accounts")]
 [Produces("application/json")]
 public class ServiceAccountsController : ControllerBase

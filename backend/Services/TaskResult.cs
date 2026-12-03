@@ -16,6 +16,8 @@ public enum TaskOutcome
 
     /// <summary>Запрос корректный, но противоречит правилам процесса → 409.</summary>
     Conflict,
+    /// <summary>Действие запрещено для текущего пользователя → 403.</summary>
+    Forbidden,
 }
 
 /// <summary>
@@ -32,4 +34,5 @@ public record TaskResult(TaskOutcome Outcome, TaskResponse? Task = null, string?
     public static TaskResult Invalid(string field, string message) => new(TaskOutcome.Invalid, Message: message, Field: field);
     public static TaskResult NotFound(string message) => new(TaskOutcome.NotFound, Message: message);
     public static TaskResult Conflict(string message) => new(TaskOutcome.Conflict, Message: message);
+    public static TaskResult Forbidden(string message) => new(TaskOutcome.Forbidden, Message: message);
 }

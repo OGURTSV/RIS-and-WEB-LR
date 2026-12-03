@@ -28,7 +28,7 @@ npm run dev
 
 `.env` хранит адрес API-сервера (`VITE_API_BASE_URL`) и в Git не попадает; создать его нужно один раз. После изменения `.env` перезапустите `npm run dev`.
 
-Клиент откроется на `http://localhost:5173`. Страницы: `/` — список задач, `/new` — создание задачи, `/login` — вход; каждый адрес можно открыть напрямую. Клиент пока не подключён к серверу: данные отдаёт заглушка `src/api/mockTasks.js` (переключатель `USE_MOCK` в `src/api/tasks.js`), новые задачи видны до перезагрузки страницы (F5). Остановить — `Ctrl+C` в терминале.
+Для входа через Vue сначала запустите API и задайте учебные пароли по разделу ЛР11 ниже. Клиент открывается на `http://127.0.0.1:5173`. Гостю показывается `/login`. После входа доступны список и детали задач, а аналитику — форма создания. Остановить клиент можно через `Ctrl+C`.
 
 После `git pull` снова выполните `npm install`, если в `package.json` появились новые библиотеки (например, `vue-router` в ЛР4).
 
@@ -58,6 +58,32 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab10 -f db/se
 
 Миграция создаёт таблицы в отдельной базе `risk_tasks_lab10`. База `risk_tasks_lab09` предназначена для прогона SQL-файлов ЛР9. Для ЛР10 схема применяется через EF Core, затем `seed.sql` заполняет справочники и добавляет учебные задачи. Повторное применение миграций выполняет только новые миграции.
 
+### Вход и учебные пользователи (ЛР11)
+
+После миграции и загрузки `db/seed.sql` один раз задайте учебный пароль. Из корня репозитория в Git Bash сначала выполните команду `read`, введите выбранный пароль длиной 12–128 символов и нажмите Enter.
+
+```bash
+read -rs -p 'Учебный пароль ЛР11: ' ris_demo_password
+```
+
+```bash
+printf '\n'
+Lab11__DemoPassword="$ris_demo_password" dotnet run --project backend -- --seed-lab11-passwords
+unset ris_demo_password
+```
+
+Команда работает в `Development` и записывает в PostgreSQL хэши для пяти учебных логинов. Ввод пароля скрыт. Используйте отдельный пароль для этого проекта.
+
+| Логины | Роль |
+|---|---|
+| `ivanova`, `sokolova` | Аналитик ИБ |
+| `morozov` | Координатор |
+| `petrov`, `volkov` | Системный администратор |
+
+После обычного запуска API и Vue откройте `http://127.0.0.1:5173/login`. ASP.NET Core выдаёт `HttpOnly` cookie на два часа. Прокси Vite отправляет запросы `/api` на адрес из `frontend/.env`.
+
+В Swagger используйте `POST /api/auth/login`, а затем защищённые маршруты. `GET /api/auth/me` показывает текущего пользователя. Для переключения роли вызовите `POST /api/auth/logout` и войдите с другим логином. `serviceAccountId` берите из `GET /api/service-accounts`, идентификатор исполнителя — из `GET /api/users?role=SysAdmin` под координатором.
+
 ### Запуск API
 
 ```bash
@@ -70,26 +96,26 @@ dotnet run --project backend
 - **Swagger** — `http://localhost:5000/swagger` в среде `Development`
 - `GET /health` → `200`, `ok`. Проверяется процесс API.
 - `GET /info` возвращает название, версию, среду и время запуска сервера.
-- Проверить операции можно через `backend/backend.http` или коллекцию Postman `docs/api-collection/tasks.postman_collection.json`.
+- Для текущей версии проверяйте операции в Swagger после входа. Файл `backend/backend.http` и коллекция Postman из ЛР8 показывают сценарий до введения ролей.
 
 Задачи, назначения и статусы сохраняются в PostgreSQL. После перезапуска API запрос по тому же `id` возвращает сохранённую запись.
 
-### Адреса API (ЛР8)
+### Маршруты API
 
 Главный объект — **задача по устранению риска** (`RiskTask`), ресурс `/api/tasks`. Имена полей — из [docs/data-model.md](docs/data-model.md), подробный контракт — [docs/api-contract.md](docs/api-contract.md).
 
 | Метод и путь | Тело | Успех | Отказы |
 |---|---|---|---|
-| `GET /api/tasks` | — | `200`, массив или `[]` | — |
+| `GET /api/tasks` | — | `200`, список по роли | `401` |
 | `GET /api/tasks/{id}` | — | `200` | `404` |
-| `POST /api/tasks` | `title` (5–80), `serviceAccountId` (> 0, есть в справочнике), `description` (10–500) | `201`, `id`, `number`, `status: "New"` | `400` |
-| `PATCH /api/tasks/{id}/assignee` | `assigneeUserId`, `dueDate` (необязательно) | `200`, статус не меняется | `400`, `404`, `409` |
-| `PATCH /api/tasks/{id}/status` | `status`, `result` (для `Closed`) | `200`, исполнитель не меняется | `400`, `404`, `409` |
-| `GET /api/service-accounts` | — | `200`, учётки с `riskLevel` и `riskFactors` | — |
+| `POST /api/tasks` | `title` (5–80), `serviceAccountId` (> 0, есть в справочнике), `description` (10–500) | `201`, `id`, `number`, `status: "New"` | `400`, `401`, `403` |
+| `PATCH /api/tasks/{id}/assignee` | `assigneeUserId`, `dueDate` (необязательно) | `200`, статус не меняется | `400`, `401`, `403`, `404`, `409` |
+| `PATCH /api/tasks/{id}/status` | `status`, `result` (для `Closed`) | `200`, исполнитель не меняется | `400`, `401`, `403`, `404`, `409` |
+| `GET /api/service-accounts` | — | `200`, учётки с `riskLevel` и `riskFactors` | `401` |
 
-- Статусы: `New`, `InProgress`, `Closed`, `Cancelled`. Переходы: `New` → `InProgress` (только если назначен исполнитель, иначе `409`), `New` → `Cancelled`, `InProgress` → `Closed` (нужен `result`), `InProgress` → `Cancelled`; остальные — `409`.
-- Исполнитель — только пользователь с ролью `SysAdmin` (тестовые: `4` Волков С. Е., `5` Петров И. В.) и только у задачи в статусе `New`; иначе `409`.
-- `id`, `number`, `status` и автора задаёт сервер: если клиент их пришлёт, они игнорируются. Входа в систему пока нет, поэтому автор новых задач — тестовый аналитик `2` Иванова А. С.
+- Статусы: `New`, `InProgress`, `Closed`, `Cancelled`. Переходы и условия доступа приведены в [матрице ролей](docs/role-matrix.md). Для входа используется cookie, а для закрытия нужен `result`.
+- Исполнитель — только пользователь с ролью `SysAdmin` (например, Волков С. Е. или Петров И. В.; текущие id возвращает `GET /api/users?role=SysAdmin`) и только у задачи в статусе `New`; иначе `409`.
+- `id`, `number`, `status` и автора задаёт сервер: если клиент их пришлёт, они игнорируются. Автор определяется по текущей сессии аналитика.
 - Удаления (`DELETE`) нет: задача отменяется статусом `Cancelled`.
 - Неожиданный сбой → `500` с общим сообщением, без подробностей; причина пишется одной строкой в лог сервера.
 
@@ -137,7 +163,7 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [frontend/src/router.js](frontend/src/router.js) — маршруты `/`, `/new`, `/login`
 - [frontend/src/App.vue](frontend/src/App.vue) — `AppHeader` снаружи `router-view`
 - [frontend/src/components/](frontend/src/components/) — `AppHeader` (меню на `router-link`), `TaskTable` (таблица, данные через prop `items`)
-- [frontend/src/pages/](frontend/src/pages/) — страницы `TaskList`, `TaskNew`, `Login`
+- [frontend/src/pages/](frontend/src/pages/) — страницы `TaskList` и `TaskNew`; экран входа с ЛР11 находится в `views/LoginView.vue`
 - [frontend/src/tasksStore.js](frontend/src/tasksStore.js) — единственный общий массив задач
 
 ### ЛР5. Форма и список в памяти
@@ -148,7 +174,7 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 
 ### ЛР6. Клиент API, mock и состояния интерфейса
 
-- [frontend/src/api/tasks.js](frontend/src/api/tasks.js) — `getTasks`, `createTask`, переключатель `USE_MOCK`, разбор ошибок (400 / 500 / нет связи)
+- [frontend/src/api/tasks.js](frontend/src/api/tasks.js) — запросы списка и создания. В ЛР6 проверялись на заглушке, с ЛР11 работают через API.
 - [frontend/src/api/mockTasks.js](frontend/src/api/mockTasks.js) — заглушка сервера с задержкой и учебными отказами
 - [frontend/src/pages/TaskList.vue](frontend/src/pages/TaskList.vue) — состояния «загрузка / пусто / данные / ошибка»
 - [frontend/src/pages/TaskNew.vue](frontend/src/pages/TaskNew.vue) — блокировка кнопки на время запроса, сообщения об отказах
@@ -186,3 +212,10 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [backend/Data/AppDbContext.cs](backend/Data/AppDbContext.cs) — модель EF Core, сопоставленная со схемой ЛР9.
 - [backend/Migrations/](backend/Migrations/) — миграция `InitialCreate` и снимок модели.
 - [docs/reports/lab-10.md](docs/reports/lab-10.md) — команды, проверка маршрутов и результат перезапуска API.
+
+### ЛР11. Вход и права доступа
+
+- [backend/Auth/](backend/Auth/) — текущий пользователь и локальное задание учебных паролей.
+- [frontend/src/views/LoginView.vue](frontend/src/views/LoginView.vue) — экран входа.
+- [docs/role-matrix.md](docs/role-matrix.md) — доступ к действиям по ролям.
+- [docs/reports/lab-11.md](docs/reports/lab-11.md) — проверки API, паролей и экрана Vue.

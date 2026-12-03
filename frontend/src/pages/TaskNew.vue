@@ -1,10 +1,10 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { riskLabels, riskFactorLabels } from '../labels.js'
-import { serviceAccounts } from '../serviceAccounts.js'
-import { createTask, errorMessage, ApiError } from '../api/tasks.js'
+import { createTask, getServiceAccounts } from '../api/tasks.js'
+import { ApiError, errorMessage } from '../api/client.js'
 
 const router = useRouter()
 
@@ -16,9 +16,26 @@ const errors = ref({ title: '', serviceAccountId: '', description: '' })
 const isSubmitting = ref(false)
 // Общее сообщение об отказе сервера или отсутствии связи
 const submitError = ref('')
+const serviceAccounts = ref([])
+const accountsLoading = ref(true)
+const accountsError = ref('')
+
+async function loadAccounts() {
+  accountsLoading.value = true
+  accountsError.value = ''
+  try {
+    serviceAccounts.value = await getServiceAccounts()
+  } catch (error) {
+    accountsError.value = errorMessage(error)
+  } finally {
+    accountsLoading.value = false
+  }
+}
+
+onMounted(loadAccounts)
 
 const selectedAccount = computed(() =>
-  serviceAccounts.find((account) => account.id === form.value.serviceAccountId),
+  serviceAccounts.value.find((account) => account.id === form.value.serviceAccountId),
 )
 const selectedFactors = computed(() => {
   const factors = selectedAccount.value?.riskFactors ?? []
@@ -32,7 +49,7 @@ function validate(title, serviceAccountId, description) {
   if (title.length < 5 || title.length > 80) {
     errors.value.title = 'Заголовок: от 5 до 80 символов.'
   }
-  const accountExists = serviceAccounts.some((account) => account.id === serviceAccountId)
+  const accountExists = serviceAccounts.value.some((account) => account.id === serviceAccountId)
   if (!Number.isInteger(serviceAccountId) || serviceAccountId <= 0 || !accountExists) {
     errors.value.serviceAccountId = 'Выберите учётную запись из списка.'
   }
@@ -45,7 +62,7 @@ function validate(title, serviceAccountId, description) {
 
 async function onCreate() {
   // Защита от двойного клика: пока первый запрос не завершился, второй не отправляем
-  if (isSubmitting.value) return
+  if (isSubmitting.value || accountsLoading.value || !serviceAccounts.value.length) return
 
   const title = form.value.title.trim()
   const description = form.value.description.trim()
@@ -106,6 +123,7 @@ const vFocus = { mounted: (el) => el.focus() }
       <select
         id="serviceAccountId"
         v-model.number="form.serviceAccountId"
+        :disabled="accountsLoading || Boolean(accountsError)"
         :aria-invalid="Boolean(errors.serviceAccountId)"
         aria-describedby="account-error"
         @change="errors.serviceAccountId = ''"
@@ -115,7 +133,12 @@ const vFocus = { mounted: (el) => el.focus() }
           {{ account.samAccountName }} — {{ riskLabels[account.riskLevel] }}
         </option>
       </select>
-      <p v-if="errors.serviceAccountId" id="account-error" class="error">
+      <p v-if="accountsLoading" class="hint" role="status">Загружаем учётные записи…</p>
+      <p v-else-if="accountsError" class="error" role="alert">
+        {{ accountsError }} <button type="button" @click="loadAccounts">Повторить</button>
+      </p>
+      <p v-else-if="!serviceAccounts.length" class="hint">Справочник пока пуст.</p>
+      <p v-else-if="errors.serviceAccountId" id="account-error" class="error">
         {{ errors.serviceAccountId }}
       </p>
       <p v-else-if="selectedAccount" class="hint">
@@ -137,7 +160,7 @@ const vFocus = { mounted: (el) => el.focus() }
         {{ errors.description }}
       </p>
 
-      <button type="submit" :disabled="isSubmitting">
+      <button type="submit" :disabled="isSubmitting || accountsLoading || !serviceAccounts.length">
         {{ isSubmitting ? 'Создаём…' : 'Создать' }}
       </button>
       <p v-if="submitError" class="error" role="alert">{{ submitError }}</p>
