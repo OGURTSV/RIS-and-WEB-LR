@@ -7,7 +7,7 @@ namespace backend.Controllers;
 /// <summary>Задачи по устранению рисков — главный объект системы.</summary>
 /// <remarks>
 /// Контроллер только принимает HTTP и отдаёт ответ; правила процесса — в TaskService.
-/// Данные пока в памяти сервера и пропадают после перезапуска (база — ЛР10).
+/// Задачи хранятся в PostgreSQL через EF Core.
 /// </remarks>
 [ApiController]
 [Route("api/tasks")]
@@ -27,18 +27,20 @@ public class TasksController : ControllerBase
     /// <response code="200">Массив задач; если задач нет — пустой массив [].</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<TaskResponse>), StatusCodes.Status200OK)]
-    public ActionResult<IReadOnlyList<TaskResponse>> GetAll() => Ok(_tasks.GetAll());
+    public async Task<ActionResult<IReadOnlyList<TaskResponse>>> GetAll(CancellationToken cancellationToken) =>
+        Ok(await _tasks.GetAllAsync(cancellationToken));
 
     /// <summary>Одна задача по id.</summary>
     /// <param name="id">Машинный id задачи (не номер SAR-…).</param>
+    /// <param name="cancellationToken">Отмена HTTP-запроса.</param>
     /// <response code="200">Задача.</response>
     /// <response code="404">Задачи с таким id нет.</response>
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(TaskResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public ActionResult<TaskResponse> GetById(int id)
+    public async Task<ActionResult<TaskResponse>> GetById(int id, CancellationToken cancellationToken)
     {
-        var task = _tasks.GetById(id);
+        var task = await _tasks.GetByIdAsync(id, cancellationToken);
         if (task is null)
             return Problem(statusCode: StatusCodes.Status404NotFound, title: "Not Found",
                 detail: $"Задача с id = {id} не найдена.");
@@ -58,18 +60,19 @@ public class TasksController : ControllerBase
     [ProducesResponseType(typeof(TaskResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
-    public ActionResult<TaskResponse> Create(CreateTaskRequest request)
+    public async Task<ActionResult<TaskResponse>> Create(
+        CreateTaskRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            var result = _tasks.Create(request);
+            var result = await _tasks.CreateAsync(request, cancellationToken);
             if (result.Outcome != TaskOutcome.Ok)
                 return ToActionResult(result);
 
             // 201 Created + заголовок Location: /api/tasks/{id}
             return CreatedAtAction(nameof(GetById), new { id = result.Task!.Id }, result.Task);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Разработчику — одна понятная строка в логе сервера: операция, id учётки, тип ошибки.
             // Без тела запроса целиком и без stack trace.
@@ -86,6 +89,7 @@ public class TasksController : ControllerBase
     /// <summary>Назначить исполнителя. Статус задачи не меняется.</summary>
     /// <param name="id">Id задачи.</param>
     /// <param name="request">Исполнитель (SysAdmin) и необязательный срок.</param>
+    /// <param name="cancellationToken">Отмена HTTP-запроса.</param>
     /// <response code="200">Исполнитель назначен; задача целиком.</response>
     /// <response code="400">Нет assigneeUserId или срок в прошлом.</response>
     /// <response code="404">Нет задачи или пользователя с таким id.</response>
@@ -96,8 +100,9 @@ public class TasksController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<TaskResponse> Assign(int id, AssignTaskRequest request) =>
-        ToActionResult(_tasks.Assign(id, request));
+    public async Task<ActionResult<TaskResponse>> Assign(
+        int id, AssignTaskRequest request, CancellationToken cancellationToken) =>
+        ToActionResult(await _tasks.AssignAsync(id, request, cancellationToken));
 
     /// <summary>Сменить статус. Исполнитель не меняется.</summary>
     /// <remarks>
@@ -106,6 +111,7 @@ public class TasksController : ControllerBase
     /// </remarks>
     /// <param name="id">Id задачи.</param>
     /// <param name="request">Новый статус и, для Closed, результат.</param>
+    /// <param name="cancellationToken">Отмена HTTP-запроса.</param>
     /// <response code="200">Статус изменён; задача целиком.</response>
     /// <response code="400">Неизвестный статус или Closed без result.</response>
     /// <response code="404">Задачи с таким id нет.</response>
@@ -116,8 +122,9 @@ public class TasksController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public ActionResult<TaskResponse> ChangeStatus(int id, ChangeTaskStatusRequest request) =>
-        ToActionResult(_tasks.ChangeStatus(id, request));
+    public async Task<ActionResult<TaskResponse>> ChangeStatus(
+        int id, ChangeTaskStatusRequest request, CancellationToken cancellationToken) =>
+        ToActionResult(await _tasks.ChangeStatusAsync(id, request, cancellationToken));
 
     // Ответ сервиса → HTTP-код. Ошибки — в стандартном формате ProblemDetails
     private ActionResult<TaskResponse> ToActionResult(TaskResult result)

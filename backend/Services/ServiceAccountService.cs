@@ -1,32 +1,24 @@
 using backend.Data;
 using backend.Dtos;
+using Microsoft.EntityFrameworkCore;
 
 namespace backend.Services;
 
 /// <summary>
-/// Отдаёт справочник учёток. Уровень риска не хранится — считается при каждом запросе,
-/// поэтому после изменения признаков учётки следующий GET сразу вернёт новый уровень.
+/// Читает справочник из PostgreSQL и вычисляет уровень риска при каждом запросе.
 /// </summary>
-public class ServiceAccountService : IServiceAccountService
+public class ServiceAccountService(AppDbContext db, IRiskCalculator riskCalculator) : IServiceAccountService
 {
-    private readonly InMemoryStore _store;
-    private readonly IRiskCalculator _risk;
-
-    public ServiceAccountService(InMemoryStore store, IRiskCalculator risk)
+    public async Task<IReadOnlyList<ServiceAccountResponse>> GetAllAsync(CancellationToken cancellationToken)
     {
-        _store = store;
-        _risk = risk;
+        var accounts = await db.ServiceAccounts.AsNoTracking().OrderBy(a => a.Id).ToListAsync(cancellationToken);
+        return accounts.Select(a =>
+        {
+            var risk = riskCalculator.Assess(a);
+            return new ServiceAccountResponse(
+                a.Id, a.SamAccountName, a.OwnerName, a.RelatedSystems,
+                a.IsPrivileged, a.PasswordNeverExpires, a.IsGmsaCompatible, a.IsEnabled,
+                risk.Level, risk.Factors);
+        }).ToList();
     }
-
-    public IReadOnlyList<ServiceAccountResponse> GetAll() =>
-        _store.ServiceAccounts
-            .Select(a =>
-            {
-                var risk = _risk.Assess(a);
-                return new ServiceAccountResponse(
-                    a.Id, a.SamAccountName, a.OwnerName, a.RelatedSystems,
-                    a.IsPrivileged, a.PasswordNeverExpires, a.IsGmsaCompatible, a.IsEnabled,
-                    risk.Level, risk.Factors);
-            })
-            .ToList();
 }

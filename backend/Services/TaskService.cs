@@ -1,175 +1,168 @@
 using backend.Data;
 using backend.Dtos;
 using backend.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace backend.Services;
 
-/// <summary>
-/// Сервис задач: хранит правила процесса (docs/api-contract.md, §3 и 5.4–5.5).
-/// Контроллер только принимает HTTP и отдаёт ответ, решения принимаются здесь.
-/// </summary>
-public class TaskService : ITaskService
+/// <summary>Правила процесса и сохранение задач в PostgreSQL.</summary>
+public class TaskService(AppDbContext db) : ITaskService
 {
-    /// <summary>
-    /// Автор новых задач — тестовый аналитик «Иванова А. С.».
-    /// Временно: пока нет входа в систему, сервер не знает, кто прислал запрос.
-    /// </summary>
-    public const int DemoAuthorUserId = 2;
+    // Фиксированный аналитик до добавления входа. Логин одинаков в обоих учебных seed.
+    private const string DemoAuthorLogin = "ivanova";
 
-    private readonly InMemoryStore _store;
-
-    public TaskService(InMemoryStore store)
+    public async Task<IReadOnlyList<TaskResponse>> GetAllAsync(CancellationToken cancellationToken)
     {
-        _store = store;
+        var tasks = await WithDetails().AsNoTracking().OrderBy(t => t.Id).ToListAsync(cancellationToken);
+        return tasks.Select(ToResponse).ToList();
     }
 
-    public IReadOnlyList<TaskResponse> GetAll()
+    public async Task<TaskResponse?> GetByIdAsync(int id, CancellationToken cancellationToken)
     {
-        lock (_store.Sync)
-        {
-            // Пустой список — это нормальный ответ 200 и [], а не ошибка
-            return _store.Tasks.Select(ToResponse).ToList();
-        }
+        var task = await WithDetails().AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
+        return task is null ? null : ToResponse(task);
     }
 
-    public TaskResponse? GetById(int id)
+    public async Task<TaskResult> CreateAsync(CreateTaskRequest request, CancellationToken cancellationToken)
     {
-        lock (_store.Sync)
-        {
-            var task = Find(id);
-            return task is null ? null : ToResponse(task);
-        }
-    }
-
-    public TaskResult Create(CreateTaskRequest request)
-    {
-        // Длины полей и «больше нуля» уже проверил ASP.NET Core по атрибутам CreateTaskRequest.
-        // Здесь — то, что атрибутами не проверить: существует ли такая учётка.
         var accountId = request.ServiceAccountId!.Value;
-        if (_store.ServiceAccounts.All(a => a.Id != accountId))
+        var account = await db.ServiceAccounts.FindAsync([accountId], cancellationToken);
+        if (account is null)
             return TaskResult.Invalid("serviceAccountId", $"Учётная запись с id = {accountId} не найдена.");
 
-        lock (_store.Sync)
+        var author = await db.Users.SingleOrDefaultAsync(
+            u => u.Login == DemoAuthorLogin && u.Role == UserRole.Analyst, cancellationToken);
+        if (author is null)
+            throw new InvalidOperationException("В учебной базе отсутствует аналитик ivanova. Выполните db/seed.sql.");
+
+        var now = UtcNowForDatabase();
+        var task = new RiskTask
         {
-            var now = DateTimeOffset.UtcNow;
-            var id = _store.NextTaskId++;
+            // Номер SAR зависит от id, который выдаст PostgreSQL при вставке.
+            Number = Guid.NewGuid().ToString("N")[..20],
+            Title = request.Title!.Trim(),
+            Description = request.Description!.Trim(),
+            ServiceAccount = account,
+            CreatedByUser = author,
+            Status = RiskTaskStatus.New,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
 
-            var task = new RiskTask
-            {
-                Id = id,
-                Number = $"SAR-{now.Year}-{id:D4}",
-                Title = request.Title!.Trim(),
-                Description = request.Description!.Trim(),
-                ServiceAccountId = accountId,
-                // Всё это задаёт сервер, а не клиент:
-                Status = RiskTaskStatus.New,
-                CreatedByUserId = DemoAuthorUserId,
-                AssigneeUserId = null,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            _store.Tasks.Add(task);
+        // Вставка и установка окончательного номера фиксируются одной транзакцией.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        db.RiskTasks.Add(task);
+        await db.SaveChangesAsync(cancellationToken);
+        task.Number = $"SAR-{now.Year}-{task.Id:D4}";
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-            return TaskResult.Ok(ToResponse(task));
-        }
+        return TaskResult.Ok(ToResponse(task));
     }
 
-    public TaskResult Assign(int id, AssignTaskRequest request)
+    public async Task<TaskResult> AssignAsync(int id, AssignTaskRequest request, CancellationToken cancellationToken)
     {
-        lock (_store.Sync)
-        {
-            var task = Find(id);
-            if (task is null)
-                return TaskResult.NotFound($"Задача с id = {id} не найдена.");
+        var task = await FindAsync(id, cancellationToken);
+        if (task is null)
+            return TaskResult.NotFound($"Задача с id = {id} не найдена.");
 
-            if (request.DueDate is { } due && due < DateOnly.FromDateTime(DateTime.Today))
-                return TaskResult.Invalid("dueDate", "Срок не может быть в прошлом.");
+        if (request.DueDate is { } due && due < DateOnly.FromDateTime(DateTime.Today))
+            return TaskResult.Invalid("dueDate", "Срок не может быть в прошлом.");
 
-            var userId = request.AssigneeUserId!.Value;
-            var user = _store.Users.FirstOrDefault(u => u.Id == userId);
-            if (user is null)
-                return TaskResult.NotFound($"Пользователь с id = {userId} не найден.");
+        var userId = request.AssigneeUserId!.Value;
+        var user = await db.Users.FindAsync([userId], cancellationToken);
+        if (user is null)
+            return TaskResult.NotFound($"Пользователь с id = {userId} не найден.");
 
-            // Правила процесса — отказ 409: данные корректные, но так нельзя
-            if (task.Status != RiskTaskStatus.New)
-                return TaskResult.Conflict($"Назначить исполнителя можно только задаче в статусе New, а у этой — {task.Status}.");
-            if (user.Role != UserRole.SysAdmin)
-                return TaskResult.Conflict("Исполнителем можно назначить только системного администратора (SysAdmin).");
-            if (user.Id == task.CreatedByUserId)
-                return TaskResult.Conflict("Автор задачи не может быть назначен её исполнителем.");
+        if (task.Status != RiskTaskStatus.New)
+            return TaskResult.Conflict($"Назначить исполнителя можно только задаче в статусе New, а у этой — {task.Status}.");
+        if (user.Role != UserRole.SysAdmin)
+            return TaskResult.Conflict("Исполнителем можно назначить только системного администратора (SysAdmin).");
+        if (user.Id == task.CreatedByUserId)
+            return TaskResult.Conflict("Автор задачи не может быть назначен её исполнителем.");
 
-            // Меняются только исполнитель и срок — статус остаётся прежним
-            task.AssigneeUserId = user.Id;
-            task.DueDate = request.DueDate;
-            task.UpdatedAt = DateTimeOffset.UtcNow;
-
-            return TaskResult.Ok(ToResponse(task));
-        }
+        task.AssigneeUser = user;
+        task.DueDate = request.DueDate;
+        task.UpdatedAt = UtcNowForDatabase();
+        return await SaveUpdateAsync(task, cancellationToken);
     }
 
-    public TaskResult ChangeStatus(int id, ChangeTaskStatusRequest request)
+    public async Task<TaskResult> ChangeStatusAsync(
+        int id, ChangeTaskStatusRequest request, CancellationToken cancellationToken)
     {
-        // Принимаем только четыре кода, написанных ровно так (без "done", "1" и т. п.)
         if (!Enum.GetNames<RiskTaskStatus>().Contains(request.Status))
             return TaskResult.Invalid("status", "Допустимые статусы: New, InProgress, Closed, Cancelled.");
         var newStatus = Enum.Parse<RiskTaskStatus>(request.Status!);
 
-        lock (_store.Sync)
+        var task = await FindAsync(id, cancellationToken);
+        if (task is null)
+            return TaskResult.NotFound($"Задача с id = {id} не найдена.");
+
+        var from = task.Status;
+        var allowed = (from, newStatus) switch
         {
-            var task = Find(id);
-            if (task is null)
-                return TaskResult.NotFound($"Задача с id = {id} не найдена.");
+            (RiskTaskStatus.New, RiskTaskStatus.InProgress) => true,
+            (RiskTaskStatus.New, RiskTaskStatus.Cancelled) => true,
+            (RiskTaskStatus.InProgress, RiskTaskStatus.Closed) => true,
+            (RiskTaskStatus.InProgress, RiskTaskStatus.Cancelled) => true,
+            _ => false,
+        };
+        if (!allowed)
+            return TaskResult.Conflict($"Переход из статуса {from} в {newStatus} запрещён.");
 
-            var from = task.Status;
-            var allowed = (from, newStatus) switch
-            {
-                (RiskTaskStatus.New, RiskTaskStatus.InProgress) => true,
-                (RiskTaskStatus.New, RiskTaskStatus.Cancelled) => true,
-                (RiskTaskStatus.InProgress, RiskTaskStatus.Closed) => true,
-                (RiskTaskStatus.InProgress, RiskTaskStatus.Cancelled) => true,
-                _ => false, // всё остальное, в том числе выход из Closed и Cancelled
-            };
-            if (!allowed)
-                return TaskResult.Conflict($"Переход из статуса {from} в {newStatus} запрещён.");
+        if (newStatus == RiskTaskStatus.InProgress && task.AssigneeUserId is null)
+            return TaskResult.Conflict("Нельзя взять задачу в работу, пока не назначен исполнитель.");
 
-            // Главное правило ЛР8: в работу — только с исполнителем. Это 409, а не 400
-            if (newStatus == RiskTaskStatus.InProgress && task.AssigneeUserId is null)
-                return TaskResult.Conflict("Нельзя взять задачу в работу, пока не назначен исполнитель.");
+        if (newStatus == RiskTaskStatus.Closed)
+        {
+            if (string.IsNullOrWhiteSpace(request.Result))
+                return TaskResult.Invalid("result", "Чтобы закрыть задачу, опишите результат.");
+            task.Result = request.Result.Trim();
+        }
 
-            if (newStatus == RiskTaskStatus.Closed)
-            {
-                if (string.IsNullOrWhiteSpace(request.Result))
-                    return TaskResult.Invalid("result", "Чтобы закрыть задачу, опишите результат.");
-                task.Result = request.Result.Trim();
-            }
+        task.Status = newStatus;
+        task.UpdatedAt = UtcNowForDatabase();
+        return await SaveUpdateAsync(task, cancellationToken);
+    }
 
-            // Меняется только статус — исполнитель остаётся прежним
-            task.Status = newStatus;
-            task.UpdatedAt = DateTimeOffset.UtcNow;
+    // PostgreSQL хранит микросекунды. Ответ на запись совпадает с последующим чтением.
+    private static DateTimeOffset UtcNowForDatabase()
+    {
+        var now = DateTimeOffset.UtcNow;
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
 
+    private IQueryable<RiskTask> WithDetails() =>
+        db.RiskTasks.Include(t => t.ServiceAccount).Include(t => t.CreatedByUser).Include(t => t.AssigneeUser);
+
+    private Task<RiskTask?> FindAsync(int id, CancellationToken cancellationToken) =>
+        WithDetails().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+    private async Task<TaskResult> SaveUpdateAsync(RiskTask task, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
             return TaskResult.Ok(ToResponse(task));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return TaskResult.Conflict("Задача уже изменена другим запросом. Обновите данные и повторите действие.");
         }
     }
 
-    private RiskTask? Find(int id) => _store.Tasks.FirstOrDefault(t => t.Id == id);
-
-    private string UserName(int? userId) =>
-        _store.Users.FirstOrDefault(u => u.Id == userId)?.FullName ?? $"#{userId}";
-
-    // Как в базе будет JOIN: имена учётки и людей подставляем при чтении, в задаче их нет
-    private TaskResponse ToResponse(RiskTask t) => new(
+    private static TaskResponse ToResponse(RiskTask t) => new(
         Id: t.Id,
         Number: t.Number,
         Title: t.Title,
         Description: t.Description,
         Status: t.Status,
         ServiceAccountId: t.ServiceAccountId,
-        ServiceAccountName: _store.ServiceAccounts.FirstOrDefault(a => a.Id == t.ServiceAccountId)?.SamAccountName
-                            ?? $"#{t.ServiceAccountId}",
+        ServiceAccountName: t.ServiceAccount.SamAccountName,
         CreatedByUserId: t.CreatedByUserId,
-        CreatedByName: UserName(t.CreatedByUserId),
+        CreatedByName: t.CreatedByUser.FullName,
         AssigneeUserId: t.AssigneeUserId,
-        AssigneeName: t.AssigneeUserId is null ? null : UserName(t.AssigneeUserId),
+        AssigneeName: t.AssigneeUser?.FullName,
         DueDate: t.DueDate,
         Result: t.Result,
         CreatedAt: t.CreatedAt,

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "ИС «Риски сервисных учётных записей AD» — задачи (ЛР8)",
-    "description": "Импорт: Postman → Import → этот файл. Сервер: cd backend, dotnet run (http://localhost:5000). Запускать по порядку на только что запущенном сервере (Run collection): данные в памяти, после перезапуска сервера список снова пустой. Ожидания: 201 / 400 / 404 / 409.",
+    "description": "Импорт: Postman → Import → этот файл. Сервер: настройте PostgreSQL и запустите API по README (http://localhost:5000). Запускайте запросы по порядку (Run collection). Коллекция запоминает id созданной задачи. Ожидания: 201 / 400 / 404 / 409.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -17,7 +17,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('200 и массив (на новом сервере — [])', () => {",
+              "pm.test('200 и массив задач', () => {",
               "  pm.response.to.have.status(200);",
               "  pm.expect(pm.response.json()).to.be.an('array');",
               "});"

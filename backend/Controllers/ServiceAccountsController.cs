@@ -25,5 +25,6 @@ public class ServiceAccountsController : ControllerBase
     /// <response code="200">Массив учётных записей; если их нет — [].</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<ServiceAccountResponse>), StatusCodes.Status200OK)]
-    public ActionResult<IReadOnlyList<ServiceAccountResponse>> GetAll() => Ok(_accounts.GetAll());
+    public async Task<ActionResult<IReadOnlyList<ServiceAccountResponse>>> GetAll(CancellationToken cancellationToken) =>
+        Ok(await _accounts.GetAllAsync(cancellationToken));
 }

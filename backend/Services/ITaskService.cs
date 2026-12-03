@@ -5,9 +5,9 @@ namespace backend.Services;
 /// <summary>Правила процесса для задач: создание, чтение, назначение, смена статуса.</summary>
 public interface ITaskService
 {
-    IReadOnlyList<TaskResponse> GetAll();
-    TaskResponse? GetById(int id);
-    TaskResult Create(CreateTaskRequest request);
-    TaskResult Assign(int id, AssignTaskRequest request);
-    TaskResult ChangeStatus(int id, ChangeTaskStatusRequest request);
+    Task<IReadOnlyList<TaskResponse>> GetAllAsync(CancellationToken cancellationToken);
+    Task<TaskResponse?> GetByIdAsync(int id, CancellationToken cancellationToken);
+    Task<TaskResult> CreateAsync(CreateTaskRequest request, CancellationToken cancellationToken);
+    Task<TaskResult> AssignAsync(int id, AssignTaskRequest request, CancellationToken cancellationToken);
+    Task<TaskResult> ChangeStatusAsync(int id, ChangeTaskStatusRequest request, CancellationToken cancellationToken);
 }

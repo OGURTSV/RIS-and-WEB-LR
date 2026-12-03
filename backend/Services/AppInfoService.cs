@@ -21,8 +21,8 @@ public class AppInfoService : IAppInfoService
 
     public AppInfo GetInfo() => new(
         Name: "ИС «Учёт и оценка рисков сервисных учётных записей AD»",
-        Version: "0.8.0",
+        Version: "0.10.0",
         Environment: _environment.EnvironmentName,
-        Lab: "ЛР8: задачи в памяти сервера; базы данных ещё нет",
+        Lab: "ЛР10: задачи в PostgreSQL через EF Core",
         StartedAt: _startedAt);
 }

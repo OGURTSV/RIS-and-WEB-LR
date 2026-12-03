@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using backend.Data;
 using backend.Services;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -33,8 +34,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "ИС «Учёт и оценка рисков сервисных учётных записей AD» — API",
         Version = "v1",
-        Description = "ЛР8: задачи и справочник учётных записей. Данные пока в памяти сервера " +
-                      "и пропадают после перезапуска; база данных — в ЛР10.",
+        Description = "ЛР10: задачи и справочник учётных записей в PostgreSQL.",
     });
     var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFile));
@@ -43,12 +43,13 @@ builder.Services.AddSwaggerGen(options =>
 // Наши сервисы: контроллер просит интерфейс, ASP.NET Core подставляет реализацию.
 // Singleton — один объект на всё время работы сервера.
 builder.Services.AddSingleton<IAppInfoService, AppInfoService>();
-// Хранилище в памяти — Singleton, иначе задачи терялись бы после каждого запроса.
-// В ЛР10 здесь появится подключение к PostgreSQL.
-builder.Services.AddSingleton<InMemoryStore>();
+var connectionString = builder.Configuration.GetConnectionString("Default");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("Задайте ConnectionStrings:Default локально. Команды приведены в README.");
+builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 // Правило расчёта риска. Другая модель (например, взвешенная) — замена этой строки.
 builder.Services.AddSingleton<IRiskCalculator, RiskCalculator>();
-// Scoped — свой объект на каждый запрос (так же будет работать сервис с базой данных)
+// Scoped — сервисы используют один DbContext в пределах HTTP-запроса.
 builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<IServiceAccountService, ServiceAccountService>();
 

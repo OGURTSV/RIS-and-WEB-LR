@@ -36,23 +36,43 @@ Vite явно слушает `127.0.0.1` (`frontend/vite.config.js`), чтобы
 
 ## Запуск сервера (ASP.NET Core)
 
-Нужен .NET SDK 8 или новее (проект — `net9.0`); проверить: `dotnet --version`.
+Нужны .NET SDK 9 и работающий PostgreSQL. Команды ниже выполняются из корня репозитория в Git Bash.
+
+### Первый запуск с PostgreSQL (ЛР10)
+
+В качестве строки подключения введите `Host=localhost;Port=5432;Database=risk_tasks_lab10;Username=postgres;Password=ВАШ_ПАРОЛЬ`. Она сохраняется локально через User Secrets. Команда `read` скрывает ввод и позволяет обойтись без пароля в истории команд.
 
 ```bash
-cd backend
-dotnet restore
-dotnet run
+read -rs -p 'Строка подключения PostgreSQL: ' ris_pg_connection
+printf '\n'
+dotnet user-secrets set "ConnectionStrings:Default" "$ris_pg_connection" --project backend
+unset ris_pg_connection
+
+dotnet restore backend
+dotnet tool restore
+dotnet ef database update --project backend
+psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab10 -f db/seed.sql
 ```
 
-В терминале должно появиться `Now listening on: http://localhost:5000`. Остановить — `Ctrl+C`.
+Если `psql` не найден, см. команду для PATH в разделе ЛР9 ниже. При необходимости укажи свои хост и пользователя в строке подключения и в команде `psql`.
 
-- **API:** `http://localhost:5000`
-- **Swagger:** `http://localhost:5000/swagger` (корень `http://localhost:5000/` переадресует туда же; работает в среде `Development`, она задана в `backend/Properties/launchSettings.json`)
-- `GET /health` → `200`, `ok` — проверяет только, что процесс сервера запущен и отвечает (liveness). Создание задач и базу данных он **не** проверяет.
-- `GET /info` → название, версия, среда и время запуска сервера.
-- Готовые запросы для проверки — в `backend/backend.http` (в PyCharm кнопка ▶ слева от запроса) и коллекция Postman `docs/api-collection/tasks.postman_collection.json` (Import → файл → Run collection).
+Миграция создаёт таблицы в отдельной базе `risk_tasks_lab10`. База `risk_tasks_lab09` предназначена для прогона SQL-файлов ЛР9. Для ЛР10 схема применяется через EF Core, затем `seed.sql` заполняет справочники и добавляет учебные задачи. Повторное применение миграций выполняет только новые миграции.
 
-**Данные пока хранятся в памяти сервера.** После перезапуска (`Ctrl+C`, `dotnet run`) список задач снова пустой, а номера начинаются с `SAR-2026-0001`. Учётные записи и пользователи — тестовые данные, они создаются заново при каждом запуске. Схема и учебные данные PostgreSQL готовы в ЛР9. Подключение сервера к базе — в ЛР10.
+### Запуск API
+
+```bash
+dotnet run --project backend
+```
+
+В терминале должно появиться `Now listening on: http://localhost:5000`. Остановить сервер можно через `Ctrl+C`.
+
+- **API** — `http://localhost:5000`
+- **Swagger** — `http://localhost:5000/swagger` в среде `Development`
+- `GET /health` → `200`, `ok`. Проверяется процесс API.
+- `GET /info` возвращает название, версию, среду и время запуска сервера.
+- Проверить операции можно через `backend/backend.http` или коллекцию Postman `docs/api-collection/tasks.postman_collection.json`.
+
+Задачи, назначения и статусы сохраняются в PostgreSQL. После перезапуска API запрос по тому же `id` возвращает сохранённую запись.
 
 ### Адреса API (ЛР8)
 
@@ -150,7 +170,7 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [backend/Dtos/](backend/Dtos/) — что клиент присылает (`CreateTaskRequest`, `AssignTaskRequest`, `ChangeTaskStatusRequest`) и получает (`TaskResponse`, `ServiceAccountResponse`)
 - [backend/Services/TaskService.cs](backend/Services/TaskService.cs) — правила процесса (переходы статусов, кого можно назначить)
 - [backend/Services/RiskCalculator.cs](backend/Services/RiskCalculator.cs) — расчёт уровня риска учётной записи
-- [backend/Data/InMemoryStore.cs](backend/Data/InMemoryStore.cs) — хранилище в памяти и тестовые данные
+- В ЛР8 задачи хранились в памяти. Начиная с ЛР10 данные сохраняются в PostgreSQL.
 - [docs/api-collection/tasks.postman_collection.json](docs/api-collection/tasks.postman_collection.json) — коллекция запросов: `201`, `400`, `404`, `409`
 - [docs/reports/lab-08.md](docs/reports/lab-08.md) — отчёт: проверки, лог неожиданной ошибки
 
@@ -160,3 +180,9 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [db/seed.sql](db/seed.sql) — учебные учётки, пользователи и задачи всех четырёх статусов.
 - [db/queries.sql](db/queries.sql) — фильтр с сортировкой, `JOIN` и `GROUP BY`.
 - [docs/reports/lab-09.md](docs/reports/lab-09.md) — результаты запуска, проверка `CHECK` и сохранения данных.
+
+### ЛР10. EF Core и PostgreSQL
+
+- [backend/Data/AppDbContext.cs](backend/Data/AppDbContext.cs) — модель EF Core, сопоставленная со схемой ЛР9.
+- [backend/Migrations/](backend/Migrations/) — миграция `InitialCreate` и снимок модели.
+- [docs/reports/lab-10.md](docs/reports/lab-10.md) — команды, проверка маршрутов и результат перезапуска API.

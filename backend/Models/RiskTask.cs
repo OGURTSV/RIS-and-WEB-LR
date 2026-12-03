@@ -32,4 +32,8 @@ public class RiskTask
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public ServiceAccount ServiceAccount { get; set; } = null!;
+    public User CreatedByUser { get; set; } = null!;
+    public User? AssigneeUser { get; set; }
 }
