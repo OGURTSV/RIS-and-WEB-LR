@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import TaskActions from '../components/TaskActions.vue'
 import { errorMessage } from '../api/client.js'
 import { getTask } from '../api/tasks.js'
 import { statusLabels } from '../labels.js'
@@ -8,6 +9,10 @@ import { statusLabels } from '../labels.js'
 const route = useRoute()
 const task = ref(null)
 const errorText = ref('')
+
+function updateTask(updated) {
+  if (updated.id === Number(route.params.id)) task.value = updated
+}
 
 watch(() => route.params.id, async (id, _, onCleanup) => {
   let active = true
@@ -31,6 +36,7 @@ watch(() => route.params.id, async (id, _, onCleanup) => {
     <article v-else>
       <h1>{{ task.number }} · {{ task.title }}</h1>
       <dl>
+        <dt>ID задачи</dt><dd>{{ task.id }}</dd>
         <dt>Учётная запись</dt><dd>{{ task.serviceAccountName }}</dd>
         <dt>Статус</dt><dd>{{ statusLabels[task.status] }}</dd>
         <dt>Автор</dt><dd>{{ task.createdByName }}</dd>
@@ -43,6 +49,7 @@ watch(() => route.params.id, async (id, _, onCleanup) => {
         <h2>Результат</h2>
         <p class="user-text">{{ task.result }}</p>
       </template>
+      <TaskActions :key="task.id" :task="task" @updated="updateTask" />
     </article>
   </main>
 </template>

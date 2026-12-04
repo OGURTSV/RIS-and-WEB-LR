@@ -35,6 +35,17 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         };
     });
 builder.Services.AddAuthorization();
+
+const string frontendCors = "Frontend";
+var frontendOrigins = builder.Configuration.GetSection("Frontend:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(frontendCors, policy => policy
+        .WithOrigins(frontendOrigins)
+        .WithMethods("GET", "POST", "PATCH")
+        .WithHeaders("Content-Type")
+        .AllowCredentials());
+});
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
 // ---- Регистрация сервисов (DI) ----
@@ -64,7 +75,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "ИС «Учёт и оценка рисков сервисных учётных записей AD» — API",
         Version = "v1",
-        Description = "ЛР11: вход, права ролей и задачи в PostgreSQL.",
+        Description = "ЛР12: сквозная работа Vue, API и PostgreSQL.",
     });
     var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFile));
@@ -106,7 +117,8 @@ if (app.Environment.IsDevelopment())
     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }
 
-// Адреса контроллеров: /health, /info, /api/tasks…, /api/service-accounts
+// Обрабатываем CORS до проверки cookie и прав.
+app.UseCors(frontendCors);
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

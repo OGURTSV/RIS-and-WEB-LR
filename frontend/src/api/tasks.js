@@ -16,6 +16,18 @@ export function createTask(body) {
   return request('/api/tasks', { method: 'POST', body })
 }
 
+export function getAssignees() {
+  return request('/api/users?role=SysAdmin')
+}
+
+export function assignTask(id, body) {
+  return request(`/api/tasks/${encodeURIComponent(id)}/assignee`, { method: 'PATCH', body })
+}
+
+export function changeTaskStatus(id, body) {
+  return request(`/api/tasks/${encodeURIComponent(id)}/status`, { method: 'PATCH', body })
+}
+
 export function getServiceAccounts() {
   return request('/api/service-accounts')
 }

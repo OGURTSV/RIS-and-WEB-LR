@@ -21,8 +21,8 @@ public class AppInfoService : IAppInfoService
 
     public AppInfo GetInfo() => new(
         Name: "ИС «Учёт и оценка рисков сервисных учётных записей AD»",
-        Version: "0.11.0",
+        Version: "0.12.0",
         Environment: _environment.EnvironmentName,
-        Lab: "ЛР11: вход и права доступа",
+        Lab: "ЛР12: сквозная сборка",
         StartedAt: _startedAt);
 }

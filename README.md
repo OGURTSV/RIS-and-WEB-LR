@@ -15,52 +15,47 @@
 - **Статус темы:** на проверке (заявка: docs/project-proposal.md)
 - **Стек:** Vue 3 + ASP.NET Core + PostgreSQL
 
-## Запуск клиента (Vue)
+## Развёртывание стенда (ЛР12)
 
-Нужен Node.js LTS (22.18 или новее); проверить: `node -v`, `npm -v`.
+Проверено с Node.js 22.20, Vue 3.5, Vite 8.3, .NET SDK 9.0, EF Core 9.0 и PostgreSQL 17.4. На чистом рабочем месте сначала запустите PostgreSQL, затем выполните разделы ниже по порядку. Для существующей базы с настроенными локальным подключением и учебными паролями достаточно снова запустить API и Vue.
 
-```bash
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
-```
-
-`.env` хранит адрес API-сервера (`VITE_API_BASE_URL`) и в Git не попадает; создать его нужно один раз. После изменения `.env` перезапустите `npm run dev`.
-
-Для входа через Vue сначала запустите API и задайте учебные пароли по разделу ЛР11 ниже. Клиент открывается на `http://127.0.0.1:5173`. Гостю показывается `/login`. После входа доступны список и детали задач, а аналитику — форма создания. Остановить клиент можно через `Ctrl+C`.
-
-После `git pull` снова выполните `npm install`, если в `package.json` появились новые библиотеки (например, `vue-router` в ЛР4).
-
-Vite явно слушает `127.0.0.1` (`frontend/vite.config.js`), чтобы страница открывалась и при включённом системном прокси / VPN.
+| Узел | Адрес |
+|---|---|
+| Vue | `http://localhost:5173` |
+| API и Swagger | `http://localhost:5000`, `http://localhost:5000/swagger` |
+| PostgreSQL | `localhost:5432`, база `risk_tasks_lab10` |
 
 ## Запуск сервера (ASP.NET Core)
 
-Нужны .NET SDK 9 и работающий PostgreSQL. Команды ниже выполняются из корня репозитория в Git Bash.
-
 ### Первый запуск с PostgreSQL (ЛР10)
 
-В качестве строки подключения введите `Host=localhost;Port=5432;Database=risk_tasks_lab10;Username=postgres;Password=ВАШ_ПАРОЛЬ`. Она сохраняется локально через User Secrets. Команда `read` скрывает ввод и позволяет обойтись без пароля в истории команд.
+Команды выполняются из корня репозитория в Git Bash. На Windows со стандартной установкой PostgreSQL 17 добавьте в PATH папку клиента:
+
+```bash
+export PATH="/c/Program Files/PostgreSQL/17/bin:$PATH"
+```
+
+Формат строки подключения — `Host=localhost;Port=5432;Database=risk_tasks_lab10;Username=postgres;Password=ВАШ_ПАРОЛЬ`. Замените пароль на локальный пароль PostgreSQL. User Secrets хранит строку вне репозитория. Выполните `read`, вставьте строку в скрытый ввод и нажмите Enter.
 
 ```bash
 read -rs -p 'Строка подключения PostgreSQL: ' ris_pg_connection
+```
+
+```bash
 printf '\n'
 dotnet user-secrets set "ConnectionStrings:Default" "$ris_pg_connection" --project backend
 unset ris_pg_connection
-
 dotnet restore backend
 dotnet tool restore
 dotnet ef database update --project backend
 psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab10 -f db/seed.sql
 ```
 
-Если `psql` не найден, см. команду для PATH в разделе ЛР9 ниже. При необходимости укажи свои хост и пользователя в строке подключения и в команде `psql`.
-
-Миграция создаёт таблицы в отдельной базе `risk_tasks_lab10`. База `risk_tasks_lab09` предназначена для прогона SQL-файлов ЛР9. Для ЛР10 схема применяется через EF Core, затем `seed.sql` заполняет справочники и добавляет учебные задачи. Повторное применение миграций выполняет только новые миграции.
+Первый `database update` создаёт базу и применяет миграцию. Для базы `risk_tasks_lab10` схема управляется EF Core. Команда `seed.sql` добавляет учебные справочники, пользователей и задачи. База `risk_tasks_lab09` используется отдельно для прогона SQL-файлов ЛР9.
 
 ### Вход и учебные пользователи (ЛР11)
 
-После миграции и загрузки `db/seed.sql` один раз задайте учебный пароль. Из корня репозитория в Git Bash сначала выполните команду `read`, введите выбранный пароль длиной 12–128 символов и нажмите Enter.
+После миграции и `seed.sql` один раз задайте локальный учебный пароль длиной 12–128 символов. Выполните `read`, введите пароль и нажмите Enter.
 
 ```bash
 read -rs -p 'Учебный пароль ЛР11: ' ris_demo_password
@@ -72,7 +67,7 @@ Lab11__DemoPassword="$ris_demo_password" dotnet run --project backend -- --seed-
 unset ris_demo_password
 ```
 
-Команда работает в `Development` и записывает в PostgreSQL хэши для пяти учебных логинов. Ввод пароля скрыт. Используйте отдельный пароль для этого проекта.
+Команда работает в `Development` и записывает в PostgreSQL отдельный хэш ASP.NET Core Identity для каждого логина. Для входа используется введённый учебный пароль.
 
 | Логины | Роль |
 |---|---|
@@ -80,34 +75,39 @@ unset ris_demo_password
 | `morozov` | Координатор |
 | `petrov`, `volkov` | Системный администратор |
 
-После обычного запуска API и Vue откройте `http://127.0.0.1:5173/login`. ASP.NET Core выдаёт `HttpOnly` cookie на два часа. Прокси Vite отправляет запросы `/api` на адрес из `frontend/.env`.
-
-В Swagger используйте `POST /api/auth/login`, а затем защищённые маршруты. `GET /api/auth/me` показывает текущего пользователя. Для переключения роли вызовите `POST /api/auth/logout` и войдите с другим логином. `serviceAccountId` берите из `GET /api/service-accounts`, идентификатор исполнителя — из `GET /api/users?role=SysAdmin` под координатором.
-
 ### Запуск API
 
 ```bash
 dotnet run --project backend
 ```
 
-В терминале должно появиться `Now listening on: http://localhost:5000`. Остановить сервер можно через `Ctrl+C`.
+Дождитесь `Now listening on: http://localhost:5000`. `GET /info` для ЛР12 возвращает версию `0.12.0`. ASP.NET Core выдаёт `HttpOnly` cookie на два часа. В Swagger для защищённых запросов сначала выполните `POST /api/auth/login`.
 
-- **API** — `http://localhost:5000`
-- **Swagger** — `http://localhost:5000/swagger` в среде `Development`
-- `GET /health` → `200`, `ok`. Проверяется процесс API.
-- `GET /info` возвращает название, версию, среду и время запуска сервера.
-- Для текущей версии проверяйте операции в Swagger после входа. Файл `backend/backend.http` и коллекция Postman из ЛР8 показывают сценарий до введения ролей.
+## Запуск клиента (Vue)
 
-Задачи, назначения и статусы сохраняются в PostgreSQL. После перезапуска API запрос по тому же `id` возвращает сохранённую запись.
+Во втором терминале из корня проекта выполните:
 
-### Маршруты API
+```bash
+cd frontend
+test -f .env || cp .env.example .env
+npm ci
+npm run dev
+```
+
+Откройте `http://localhost:5173`. Если этот адрес не открывается, используйте `http://127.0.0.1:5173`. В обоих случаях запросы Vue идут прямо на порт API `5000`. Клиент использует `VITE_API_BASE_URL`, отправляет cookie через `credentials: 'include'` и выбирает тот же loopback-хост, что у страницы. ASP.NET Core разрешает два указанных origin в `backend/appsettings.Development.json`. После изменения `.env` перезапустите Vite. Учебная заглушка ЛР6 доступна в истории проекта, а текущий клиент использует API.
+
+### Быстрая проверка стенда
+
+Войдите как `ivanova` и создайте задачу. Выйдите, войдите как `morozov` и назначьте Петрова со сроком из карточки. Войдите как `petrov`, откройте задачу по её номеру и нажмите «Взять в работу». Проверьте один и тот же ID в карточке, ответах Network и таблице `risk_tasks`. [Пошаговая приёмка](docs/acceptance-check.md) · [Известные ограничения](docs/known-defects.md).
+
+## Маршруты API
 
 Главный объект — **задача по устранению риска** (`RiskTask`), ресурс `/api/tasks`. Имена полей — из [docs/data-model.md](docs/data-model.md), подробный контракт — [docs/api-contract.md](docs/api-contract.md).
 
 | Метод и путь | Тело | Успех | Отказы |
 |---|---|---|---|
 | `GET /api/tasks` | — | `200`, список по роли | `401` |
-| `GET /api/tasks/{id}` | — | `200` | `404` |
+| `GET /api/tasks/{id}` | — | `200` | `401`, `403`, `404` |
 | `POST /api/tasks` | `title` (5–80), `serviceAccountId` (> 0, есть в справочнике), `description` (10–500) | `201`, `id`, `number`, `status: "New"` | `400`, `401`, `403` |
 | `PATCH /api/tasks/{id}/assignee` | `assigneeUserId`, `dueDate` (необязательно) | `200`, статус не меняется | `400`, `401`, `403`, `404`, `409` |
 | `PATCH /api/tasks/{id}/status` | `status`, `result` (для `Closed`) | `200`, исполнитель не меняется | `400`, `401`, `403`, `404`, `409` |
@@ -219,3 +219,9 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [frontend/src/views/LoginView.vue](frontend/src/views/LoginView.vue) — экран входа.
 - [docs/role-matrix.md](docs/role-matrix.md) — доступ к действиям по ролям.
 - [docs/reports/lab-11.md](docs/reports/lab-11.md) — проверки API, паролей и экрана Vue.
+
+### ЛР12. Сквозная сборка
+
+- [Приёмочный сценарий](docs/acceptance-check.md) — три критерия ТЗ на одной записи.
+- [Известные ограничения](docs/known-defects.md) — границы учебного стенда.
+- [Отчёт ЛР12](docs/reports/lab-12.md) — связка карточки, Network, PostgreSQL и проверка после перезапуска.

@@ -14,12 +14,23 @@ export class NetworkError extends Error {
   }
 }
 
+function apiUrl(path) {
+  const base = new URL(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000')
+  const pageHost = window.location.hostname
+  const loopbackHosts = ['localhost', '127.0.0.1']
+  // Cookie SameSite работает между портами одного loopback-хоста.
+  if (loopbackHosts.includes(pageHost) && loopbackHosts.includes(base.hostname)) {
+    base.hostname = pageHost
+  }
+  return new URL(path, base)
+}
+
 export async function request(path, { method = 'GET', body, notifyUnauthorized = true } = {}) {
   let response
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       method,
-      credentials: 'same-origin',
+      credentials: 'include',
       cache: 'no-store',
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
