@@ -34,7 +34,7 @@
 | `POST /api/auth/login` | `login`, `password` | `200`, текущий пользователь | `400`, `401` | экран входа |
 | `POST /api/auth/logout` | — | `204` | `401` | выход |
 | `GET /api/auth/me` | — | `200`, текущий пользователь | `401` | кто вошёл, какая роль |
-| `GET /api/service-accounts` | — | `200`, массив учёток с `riskLevel` и `riskFactors` или `[]` | `401` | выпадающий список при создании задачи с уровнем риска (ФТ-13), пример в 5.6 |
+| `GET /api/service-accounts` | — | `200`, массив учёток с `riskScore`, `riskLevel`, `riskFactors` и `riskBreakdown` или `[]` | `401` | выпадающий список при создании задачи с уровнем риска (ФТ-13), пример в 5.6 |
 | `GET /api/users?role=SysAdmin` | — | `200`, массив или `[]` | `401`, `403` | выпадающий список исполнителей у координатора |
 
 Справочник учётных записей в семестре только читается (заполняется seed-данными), поэтому `POST`/`PATCH` для него не планируются. Уровень риска клиент тоже никогда не присылает: его считает сервер (правило — в [модели данных, 2.5](data-model.md#25-уровень-риска-учётной-записи-вычисляется-не-хранится)).
@@ -273,34 +273,10 @@ stateDiagram-v2
 
 ### 5.6. Справочник учётных записей с уровнем риска — `GET /api/service-accounts`
 
-Ответ `200 OK` (ФТ-13):
+Ответ `200 OK` для `svc_backup` в день загрузки учебных данных. Числа округлены для примера.
 
 ```json
 [
-  {
-    "id": 1,
-    "samAccountName": "svc_sql_1c",
-    "ownerName": "Смирнов П. А.",
-    "relatedSystems": "1С, СУБД бухгалтерии",
-    "isPrivileged": false,
-    "passwordNeverExpires": false,
-    "isGmsaCompatible": true,
-    "isEnabled": true,
-    "riskLevel": "Low",
-    "riskFactors": []
-  },
-  {
-    "id": 2,
-    "samAccountName": "svc_web",
-    "ownerName": "Кузнецова Е. В.",
-    "relatedSystems": "Корпоративный портал",
-    "isPrivileged": false,
-    "passwordNeverExpires": true,
-    "isGmsaCompatible": true,
-    "isEnabled": true,
-    "riskLevel": "Medium",
-    "riskFactors": ["PasswordNeverExpires"]
-  },
   {
     "id": 3,
     "samAccountName": "svc_backup",
@@ -311,11 +287,21 @@ stateDiagram-v2
     "isGmsaCompatible": true,
     "isEnabled": true,
     "riskLevel": "High",
-    "riskFactors": ["NoOwner", "PasswordNeverExpires", "Privileged"]
+    "riskFactors": ["NoOwner", "PasswordNeverExpires", "Privileged", "PasswordAge", "SpnPresent", "UnconstrainedDelegation", "Inactivity"],
+    "riskScore": 0.986365519,
+    "riskBreakdown": [
+      { "code": "NoOwner", "value": 1, "weight": 0.098984009, "contribution": 0.098984009 },
+      { "code": "PasswordNeverExpires", "value": 1, "weight": 0.135483186, "contribution": 0.135483186 },
+      { "code": "Privileged", "value": 1, "weight": 0.260056075, "contribution": 0.260056075 },
+      { "code": "PasswordAge", "value": 1, "weight": 0.122710327, "contribution": 0.122710327 },
+      { "code": "SpnPresent", "value": 1, "weight": 0.061355164, "contribution": 0.061355164 },
+      { "code": "UnconstrainedDelegation", "value": 1, "weight": 0.260056075, "contribution": 0.260056075 },
+      { "code": "Inactivity", "value": 0.777777778, "weight": 0.061355164, "contribution": 0.047720683 }
+    ]
   }
 ]
 ```
 
-`riskLevel` и `riskFactors` в таблице `service_accounts` **не хранятся**: сервер вычисляет их из `ownerName`, `passwordNeverExpires` и `isPrivileged` при каждом запросе (3 фактора у `svc_backup` → `High`). На экране создания задачи Vue показывает их подписями из [словаря](data-model.md#1-словарь-проекта), например «svc_backup — Высокий».
+`riskBreakdown` содержит семь элементов в фиксированном порядке. В каждом есть код, нормированное значение, вес и вклад. Если исходные данные неизвестны, `value` равно `null`, вклад равен 0. В `riskFactors` входят коды с положительным значением. `riskScore` равен сумме вкладов, а `riskLevel` определяется по порогам из [модели риска](risk-model.md). На форме создания Vue показывает балл и раскладывает его по факторам.
 
-Если учёток нет — `200 OK` и `[]`.
+Если учёток нет, ответ содержит `[]`.

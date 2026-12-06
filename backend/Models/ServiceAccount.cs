@@ -18,4 +18,9 @@ public class ServiceAccount
     public bool PasswordNeverExpires { get; set; }
     public bool IsGmsaCompatible { get; set; }
     public bool IsEnabled { get; set; }
+
+    public DateTimeOffset? PasswordChangedAt { get; set; }
+    public DateTimeOffset? LastLogonAt { get; set; }
+    public bool? HasSpn { get; set; }
+    public bool? HasUnconstrainedDelegation { get; set; }
 }

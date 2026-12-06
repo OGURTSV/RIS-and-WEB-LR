@@ -37,10 +37,11 @@ onMounted(loadAccounts)
 const selectedAccount = computed(() =>
   serviceAccounts.value.find((account) => account.id === form.value.serviceAccountId),
 )
-const selectedFactors = computed(() => {
-  const factors = selectedAccount.value?.riskFactors ?? []
-  return factors.length ? factors.map((code) => riskFactorLabels[code]).join(', ') : 'нет'
-})
+const incompleteAssessment = computed(() =>
+  selectedAccount.value?.riskBreakdown.some((factor) => factor.value === null),
+)
+
+const riskNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 })
 
 // Проверка полей по правилам из docs/api-contract.md. Возвращает true, если ошибок нет.
 function validate(title, serviceAccountId, description) {
@@ -130,7 +131,7 @@ const vFocus = { mounted: (el) => el.focus() }
       >
         <option :value="null" disabled>Выберите учётную запись</option>
         <option v-for="account in serviceAccounts" :key="account.id" :value="account.id">
-          {{ account.samAccountName }} — {{ riskLabels[account.riskLevel] }}
+          {{ account.samAccountName }} — {{ riskLabels[account.riskLevel] }}{{ account.riskBreakdown.some((factor) => factor.value === null) ? ' (неполная оценка)' : '' }}
         </option>
       </select>
       <p v-if="accountsLoading" class="hint" role="status">Загружаем учётные записи…</p>
@@ -141,10 +142,39 @@ const vFocus = { mounted: (el) => el.focus() }
       <p v-else-if="errors.serviceAccountId" id="account-error" class="error">
         {{ errors.serviceAccountId }}
       </p>
-      <p v-else-if="selectedAccount" class="hint">
-        Уровень риска: {{ riskLabels[selectedAccount.riskLevel] }}. Факторы:
-        {{ selectedFactors }}.
-      </p>
+      <section v-else-if="selectedAccount" class="risk-assessment" aria-label="Оценка риска">
+        <p class="hint">
+          {{ incompleteAssessment ? 'Минимальный балл' : 'Балл риска' }}
+          <strong>{{ riskNumber.format(selectedAccount.riskScore) }} из 1</strong>
+          · {{ riskLabels[selectedAccount.riskLevel] }}
+        </p>
+        <p v-if="incompleteAssessment" class="hint">
+          Данных по некоторым факторам нет. Итоговый балл может быть выше.
+        </p>
+        <details>
+          <summary>Расчёт по факторам</summary>
+          <div class="risk-table">
+            <table aria-label="Вклады факторов риска">
+              <thead>
+                <tr>
+                  <th scope="col">Фактор</th>
+                  <th scope="col">Значение</th>
+                  <th scope="col">Вес</th>
+                  <th scope="col">Вклад</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="factor in selectedAccount.riskBreakdown" :key="factor.code">
+                  <th scope="row">{{ riskFactorLabels[factor.code] ?? factor.code }}</th>
+                  <td>{{ factor.value === null ? 'Нет данных' : riskNumber.format(factor.value) }}</td>
+                  <td>{{ riskNumber.format(factor.weight) }}</td>
+                  <td>{{ riskNumber.format(factor.contribution) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
 
       <label for="description">Описание риска и мероприятий</label>
       <textarea
@@ -177,6 +207,32 @@ const vFocus = { mounted: (el) => el.focus() }
 
 [aria-invalid='true'] {
   border-color: #b91c1c;
+}
+
+.risk-assessment {
+  border-left: 3px solid #cbd5e1;
+  padding-left: 12px;
+}
+
+.risk-assessment summary {
+  cursor: pointer;
+}
+
+.risk-table {
+  overflow-x: auto;
+}
+
+.risk-table table {
+  font-size: 0.875rem;
+  text-align: left;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+.risk-table th,
+.risk-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 button:disabled {

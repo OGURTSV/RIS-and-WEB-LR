@@ -18,4 +18,8 @@ export const riskFactorLabels = {
   NoOwner: 'нет владельца',
   PasswordNeverExpires: 'бессрочный пароль',
   Privileged: 'привилегированная учётная запись',
+  PasswordAge: 'давность смены пароля',
+  SpnPresent: 'наличие SPN',
+  UnconstrainedDelegation: 'неограниченное делегирование',
+  Inactivity: 'давность последнего входа',
 }

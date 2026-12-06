@@ -21,8 +21,7 @@ public class ServiceAccountsController : ControllerBase
 
     /// <summary>Список учётных записей с уровнем риска.</summary>
     /// <remarks>
-    /// riskLevel (Low / Medium / High) и riskFactors сервер вычисляет при каждом запросе
-    /// по правилу из docs/data-model.md, 2.5; в данных они не хранятся.
+    /// Сервер возвращает балл, уровень и вклады семи факторов по модели из docs/risk-model.md.
     /// </remarks>
     /// <response code="200">Массив учётных записей; если их нет — [].</response>
     [HttpGet]

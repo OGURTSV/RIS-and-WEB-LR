@@ -88,8 +88,9 @@ var connectionString = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Задайте ConnectionStrings:Default локально. Команды приведены в README.");
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
-// Правило расчёта риска. Другая модель (например, взвешенная) — замена этой строки.
-builder.Services.AddSingleton<IRiskCalculator, RiskCalculator>();
+var riskOptions = builder.Configuration.GetSection("RiskModel").Get<RiskModelOptions>()
+    ?? throw new InvalidOperationException("Задайте настройки RiskModel в appsettings.json.");
+builder.Services.AddSingleton<IRiskCalculator>(new RiskCalculator(riskOptions, TimeProvider.System));
 // Scoped — сервисы используют один DbContext в пределах HTTP-запроса.
 builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<IServiceAccountService, ServiceAccountService>();

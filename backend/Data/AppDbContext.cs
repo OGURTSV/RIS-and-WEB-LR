@@ -39,6 +39,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         account.Property(a => a.PasswordNeverExpires).HasColumnName("password_never_expires");
         account.Property(a => a.IsGmsaCompatible).HasColumnName("is_gmsa_compatible");
         account.Property(a => a.IsEnabled).HasColumnName("is_enabled");
+        account.Property(a => a.PasswordChangedAt).HasColumnName("password_changed_at");
+        account.Property(a => a.LastLogonAt).HasColumnName("last_logon_at");
+        account.Property(a => a.HasSpn).HasColumnName("has_spn");
+        account.Property(a => a.HasUnconstrainedDelegation).HasColumnName("has_unconstrained_delegation");
         account.HasIndex(a => a.SamAccountName).IsUnique().HasDatabaseName("service_accounts_sam_account_name_key");
     }
 

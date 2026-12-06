@@ -11,6 +11,12 @@ CREATE TABLE IF NOT EXISTS service_accounts (
     is_enabled boolean NOT NULL
 );
 
+ALTER TABLE service_accounts
+    ADD COLUMN IF NOT EXISTS password_changed_at timestamptz,
+    ADD COLUMN IF NOT EXISTS last_logon_at timestamptz,
+    ADD COLUMN IF NOT EXISTS has_spn boolean,
+    ADD COLUMN IF NOT EXISTS has_unconstrained_delegation boolean;
+
 CREATE TABLE IF NOT EXISTS users (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     login varchar(50) NOT NULL UNIQUE,

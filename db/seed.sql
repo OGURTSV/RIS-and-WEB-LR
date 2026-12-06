@@ -1,14 +1,33 @@
 BEGIN;
 
+SET LOCAL TIME ZONE 'UTC';
+
 INSERT INTO service_accounts (
     sam_account_name, owner_name, related_systems, is_privileged,
-    password_never_expires, is_gmsa_compatible, is_enabled
+    password_never_expires, is_gmsa_compatible, is_enabled,
+    password_changed_at, last_logon_at, has_spn, has_unconstrained_delegation
 )
 VALUES
-    ('svc_sql_1c', 'Смирнов П. А.', '1С, СУБД бухгалтерии', false, false, true, true),
-    ('svc_web', 'Кузнецова Е. В.', 'Корпоративный портал', false, true, true, true),
-    ('svc_backup', NULL, 'Система резервного копирования', true, true, true, true)
-ON CONFLICT (sam_account_name) DO NOTHING;
+    ('svc_sql_1c', 'Смирнов П. А.', '1С, СУБД бухгалтерии', false, false, true, true,
+     CURRENT_TIMESTAMP - INTERVAL '30 days', CURRENT_TIMESTAMP - INTERVAL '10 days', false, false),
+    ('svc_web', 'Кузнецова Е. В.', 'Корпоративный портал', false, true, true, true,
+     CURRENT_TIMESTAMP - INTERVAL '250 days', CURRENT_TIMESTAMP - INTERVAL '3 days', true, false),
+    ('svc_backup', NULL, 'Система резервного копирования', true, true, true, true,
+     CURRENT_TIMESTAMP - INTERVAL '400 days', CURRENT_TIMESTAMP - INTERVAL '140 days', true, true)
+-- Заполняет четыре новых атрибута у исходных учебных записей после миграции.
+ON CONFLICT (sam_account_name) DO UPDATE
+SET password_changed_at = EXCLUDED.password_changed_at,
+    last_logon_at = EXCLUDED.last_logon_at,
+    has_spn = EXCLUDED.has_spn,
+    has_unconstrained_delegation = EXCLUDED.has_unconstrained_delegation
+WHERE service_accounts.owner_name IS NOT DISTINCT FROM EXCLUDED.owner_name
+  AND service_accounts.related_systems = EXCLUDED.related_systems
+  AND service_accounts.is_privileged = EXCLUDED.is_privileged
+  AND service_accounts.password_never_expires = EXCLUDED.password_never_expires
+  AND service_accounts.password_changed_at IS NULL
+  AND service_accounts.last_logon_at IS NULL
+  AND service_accounts.has_spn IS NULL
+  AND service_accounts.has_unconstrained_delegation IS NULL;
 
 -- Учебные хэши ASP.NET Identity. Для каждого использован случайный пароль, который не сохранён.
 INSERT INTO users (login, full_name, role, password_hash)

@@ -31,7 +31,7 @@
 | ФТ-10. Запреты по ролям | `User.role`, `createdByUserId`, `assigneeUserId` | любой запрос → `403` |
 | ФТ-11. Без входа — только экран входа | `User`, сессия | `POST /api/auth/login`; остальные запросы → `401` |
 | ФТ-12. Автор не может быть исполнителем | `createdByUserId` ≠ `assigneeUserId` | `PATCH /api/tasks/{id}/assignee` → `409` |
-| ФТ-13. Уровень риска учётной записи | `ServiceAccount`: `ownerName`, `passwordNeverExpires`, `isPrivileged` → вычисляемые `riskLevel`, `riskFactors` (правило — [модель данных, 2.5](data-model.md#25-уровень-риска-учётной-записи-вычисляется-не-хранится)) | `GET /api/service-accounts` → `200`, у каждой учётки `riskLevel` и `riskFactors` |
+| ФТ-13. Балл и уровень риска учётной записи | `ServiceAccount` → [взвешенная модель семи факторов](risk-model.md) → балл, уровень, коды и вклады факторов | `GET /api/service-accounts` → `200` с `riskScore`, `riskLevel`, `riskFactors`, `riskBreakdown`. Форма показывает балл и семь вкладов для выбранной учётки. |
 
 ## 3. Нефункциональные требования, влияющие на модель
 

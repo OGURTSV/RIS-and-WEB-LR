@@ -18,7 +18,7 @@ public class ServiceAccountService(AppDbContext db, IRiskCalculator riskCalculat
             return new ServiceAccountResponse(
                 a.Id, a.SamAccountName, a.OwnerName, a.RelatedSystems,
                 a.IsPrivileged, a.PasswordNeverExpires, a.IsGmsaCompatible, a.IsEnabled,
-                risk.Level, risk.Factors);
+                risk.Level, risk.Factors, risk.Score, risk.Breakdown);
         }).ToList();
     }
 }
