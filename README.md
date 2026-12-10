@@ -35,7 +35,7 @@
 export PATH="/c/Program Files/PostgreSQL/17/bin:$PATH"
 ```
 
-Формат строки подключения — `Host=localhost;Port=5432;Database=risk_tasks_lab10;Username=postgres;Password=ВАШ_ПАРОЛЬ`. Замените пароль на локальный пароль PostgreSQL. User Secrets хранит строку вне репозитория. Выполните `read`, вставьте строку в скрытый ввод и нажмите Enter.
+Возьмите строку `ConnectionStrings:Default` из шаблона и замените `{PUT_YOUR_PASSWORD_HERE}` на локальный пароль PostgreSQL. User Secrets хранит строку вне репозитория. Выполните `read`, вставьте строку в скрытый ввод и нажмите Enter. [Шаблон строки подключения](backend/appsettings.Development.json.example).
 
 ```bash
 read -rs -p 'Строка подключения PostgreSQL: ' ris_pg_connection

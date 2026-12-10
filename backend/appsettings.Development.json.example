@@ -1,0 +1,5 @@
+{
+  "ConnectionStrings": {
+    "Default": "Host=localhost;Port=5432;Database=risk_tasks_lab10;Username=postgres;Password={PUT_YOUR_PASSWORD_HERE}"
+  }
+}
