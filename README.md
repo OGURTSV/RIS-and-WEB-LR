@@ -210,6 +210,7 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [backend/Services/RiskCalculator.cs](backend/Services/RiskCalculator.cs) — расчёт уровня риска учётной записи
 - В ЛР8 задачи хранились в памяти. Начиная с ЛР10 данные сохраняются в PostgreSQL.
 - [docs/api-collection/tasks.postman_collection.json](docs/api-collection/tasks.postman_collection.json) — коллекция запросов: `201`, `400`, `404`, `409`
+- В ЛР8 клиент отправлял `PATCH` без идентификатора текущего пользователя, а с ЛР11 после `POST /api/auth/login` клиент передаёт cookie `RiskTasks.Session` в заголовке `Cookie`.
 - [docs/reports/lab-08.md](docs/reports/lab-08.md) — отчёт: проверки, лог неожиданной ошибки
 
 ### ЛР9. PostgreSQL и SQL
@@ -237,3 +238,9 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [Приёмочный сценарий](docs/acceptance-check.md) — три критерия ТЗ на одной записи.
 - [Известные ограничения](docs/known-defects.md) — границы учебного стенда.
 - [Отчёт ЛР12](docs/reports/lab-12.md) — связка карточки, Network, PostgreSQL и проверка после перезапуска.
+
+### ЛР13. Предзащита
+
+- [Сценарий на семь минут](docs/predefense-check.md) — порядок показа и запросы для проверки.
+- [Пояснительная записка](docs/kursovaya-zapiska.md) — архитектура, оценка риска, реализация и проверка требований.
+- [Отчёт ЛР13](docs/reports/lab-13.md) — результаты прогона на отдельной базе, отказы и перезапуск API.
