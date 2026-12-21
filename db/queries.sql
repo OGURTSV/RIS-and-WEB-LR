@@ -15,3 +15,11 @@ SELECT status, COUNT(*) AS count
 FROM risk_tasks
 GROUP BY status
 ORDER BY status;
+
+-- 4. Подписи статуса задачи и роли автора из справочников.
+SELECT t.number, s.name AS status_name, u.login, r.name AS author_role
+FROM risk_tasks AS t
+JOIN statuses AS s ON s.code = t.status
+JOIN users AS u ON u.id = t.created_by_user_id
+JOIN roles AS r ON r.code = u.role
+ORDER BY t.id;

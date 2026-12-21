@@ -16,6 +16,8 @@
 | Ticket | задача по устранению риска | `RiskTask` | `risk_tasks` | `/api/tasks` |
 | Site | сервисная учётная запись AD | `ServiceAccount` | `service_accounts` | `/api/service-accounts` |
 | User | аналитик ИБ / координатор / системный администратор | `User` | `users` | `/api/users` |
+| Роль | справочник ролей | `Role` | `roles` | — |
+| Статус | справочник статусов | `TaskStatusEntry` | `statuses` | — |
 | `siteId` | ссылка на учётную запись | `serviceAccountId` | `service_account_id` | — |
 | `number` | номер задачи | `number` (`SAR-2026-0001`) | `number` | — |
 
@@ -60,7 +62,7 @@
 | `number` | `number` | varchar(20), unique | | да | сервер | человеческий номер `SAR-2026-0001` |
 | `title` | `title` | varchar(80) | | да | аналитик | суть риска, 5–80 символов |
 | `description` | `description` | varchar(500) | | да | аналитик | описание риска и мероприятий, 10–500 символов |
-| `status` | `status` | varchar(20) | | да | сервер / PATCH | только `New`, `InProgress`, `Closed`, `Cancelled` |
+| `status` | `status` | varchar(20) | **FK** → `statuses.code` | да | сервер / PATCH | `New`, `InProgress`, `Closed`, `Cancelled` |
 | `serviceAccountId` | `service_account_id` | integer | **FK** → `service_accounts.id` | да | аналитик | к какой учётной записи относится риск |
 | `createdByUserId` | `created_by_user_id` | integer | **FK** → `users.id` | да | сервер | автор задачи (текущий пользователь) |
 | `assigneeUserId` | `assignee_user_id` | integer | **FK** → `users.id` | **нет** | координатор | исполнитель; у новой задачи пусто (`null`) |
@@ -97,7 +99,7 @@
 | `id` | `id` | integer | **PK** | да | машинный ключ (не фамилия и не логин) |
 | `login` | `login` | varchar(50), unique | | да | логин для входа |
 | `fullName` | `full_name` | varchar(150) | | да | ФИО, показывается в списках |
-| `role` | `role` | varchar(20) | | да | `Analyst`, `Coordinator` или `SysAdmin` |
+| `role` | `role` | varchar(20) | **FK** → `roles.code` | да | `Analyst`, `Coordinator` или `SysAdmin` |
 | — | `password_hash` | varchar | | да | только хэш (НФТ-3), в API **никогда** не отдаётся |
 
 ### 2.4. TaskHistory — история изменений (под НФТ-5)
@@ -129,22 +131,38 @@
 
 ---
 
+### 2.6. Справочники ролей и статусов
+
+В таблицах `roles` и `statuses` первичный ключ `code` имеет тип `varchar(20)`. Обязательное поле `name` типа `varchar(80)` содержит русское название из словаря в разделе 1. EF Core преобразует перечисления `UserRole` и `RiskTaskStatus` в строковые коды. API передаёт те же коды. Допустимость перехода между статусами проверяет сервис задач.
+
 ## 3. ER-диаграмма
 
 ```mermaid
 erDiagram
+    ROLES ||--o{ USERS : "определяет роль"
+    STATUSES ||--o{ RISK_TASKS : "определяет статус"
     SERVICE_ACCOUNTS ||--o{ RISK_TASKS : "по одной учётке много задач"
     USERS ||--o{ RISK_TASKS : "создаёт (createdByUserId)"
     USERS |o--o{ RISK_TASKS : "назначен исполнителем (assigneeUserId, может быть пусто)"
     RISK_TASKS ||--o{ TASK_HISTORY : "история изменений"
     USERS ||--o{ TASK_HISTORY : "автор изменения"
 
+    ROLES {
+        varchar code PK
+        varchar name
+    }
+
+    STATUSES {
+        varchar code PK
+        varchar name
+    }
+
     RISK_TASKS {
         int id PK
         varchar number UK "SAR-2026-NNNN"
         varchar title
         varchar description
-        varchar status "New | InProgress | Closed | Cancelled"
+        varchar status FK
         int service_account_id FK
         int created_by_user_id FK
         int assignee_user_id FK "NULL у новой задачи"
@@ -173,7 +191,7 @@ erDiagram
         int id PK
         varchar login UK
         varchar full_name
-        varchar role "Analyst | Coordinator | SysAdmin"
+        varchar role FK
         varchar password_hash
     }
 

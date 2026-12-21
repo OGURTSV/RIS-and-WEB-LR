@@ -55,7 +55,7 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab10 -f db/se
 
 ### Обновление базы для модели риска
 
-Если стенд уже настроен, остановите API, выполните команды из корня репозитория и снова запустите API.
+Для обновления уже настроенного стенда остановите API и выполните команды из корня репозитория. Если учебные данные модели риска уже загружены, достаточно `dotnet ef database update --project backend`. Миграция `AddRoleAndStatusLookups` заполнит справочники и создаст внешние ключи `users.role → roles.code` и `risk_tasks.status → statuses.code`. После обновления запустите API снова.
 
 ```bash
 export PATH="/c/Program Files/PostgreSQL/17/bin:$PATH"
@@ -218,12 +218,12 @@ psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d risk_tasks_lab09 -f db/qu
 - [db/schema.sql](db/schema.sql) — таблицы, ключи, ограничения и индексы.
 - [db/seed.sql](db/seed.sql) — учебные учётки, пользователи и задачи всех четырёх статусов.
 - [db/queries.sql](db/queries.sql) — фильтр с сортировкой, `JOIN` и `GROUP BY`.
-- [docs/reports/lab-09.md](docs/reports/lab-09.md) — результаты запуска, проверка `CHECK` и сохранения данных.
+- [docs/reports/lab-09.md](docs/reports/lab-09.md) — проверка внешних ключей ролей и статусов, ограничений и сохранения данных.
 
 ### ЛР10. EF Core и PostgreSQL
 
 - [backend/Data/AppDbContext.cs](backend/Data/AppDbContext.cs) — модель EF Core, сопоставленная со схемой ЛР9.
-- [backend/Migrations/](backend/Migrations/) — миграция `InitialCreate` и снимок модели.
+- [backend/Migrations/](backend/Migrations/) — миграции схемы, модели риска и справочников, снимок модели.
 - [docs/reports/lab-10.md](docs/reports/lab-10.md) — команды, проверка маршрутов и результат перезапуска API.
 
 ### ЛР11. Вход и права доступа

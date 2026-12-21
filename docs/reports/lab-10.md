@@ -20,9 +20,10 @@ ASP.NET Core использует EF Core 9 с провайдером Npgsql. `A
 | `RiskTask.AssigneeUserId` | `risk_tasks.assignee_user_id` | FK на `users.id`, допускает NULL |
 | `RiskTask.CreatedAt` | `risk_tasks.created_at` | `timestamptz` |
 | `RiskTask.UpdatedAt` | `risk_tasks.updated_at` | `timestamptz` |
-| `RiskTask.Status` | `risk_tasks.status` | Строковый код с проверкой четырёх статусов |
+| `RiskTask.Status` | `risk_tasks.status` | FK на `statuses.code` |
+| `User.Role` | `users.role` | FK на `roles.code` |
 
-Миграция `20261203143703_InitialCreate` создаёт `service_accounts`, `users`, `risk_tasks` и `task_history`. Имена, типы, ключи, допустимые статусы и индексы по статусу и учётке соответствуют [SQL-схеме ЛР9](../../db/schema.sql). Уникальность логинов и номеров EF задаёт уникальными индексами.
+Миграция `20261203143703_InitialCreate` создаёт `service_accounts`, `users`, `risk_tasks` и `task_history`. Уникальность логинов и номеров EF задаёт уникальными индексами. При доработке [SQL-схемы ЛР9](../../db/schema.sql) добавлена миграция `AddRoleAndStatusLookups`. Она заполняет справочники и связывает существующие коды ролей и статусов с их первичными ключами.
 
 ## Проверка миграции
 

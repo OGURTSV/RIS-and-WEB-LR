@@ -1,5 +1,29 @@
 BEGIN;
 
+CREATE TABLE IF NOT EXISTS roles (
+    code varchar(20) PRIMARY KEY,
+    name varchar(80) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS statuses (
+    code varchar(20) PRIMARY KEY,
+    name varchar(80) NOT NULL
+);
+
+-- При обновлении существующей базы коды нужны до проверки внешних ключей.
+INSERT INTO roles (code, name) VALUES
+    ('Analyst', 'Аналитик ИБ'),
+    ('Coordinator', 'Координатор'),
+    ('SysAdmin', 'Системный администратор')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO statuses (code, name) VALUES
+    ('New', 'Зарегистрирована'),
+    ('InProgress', 'В работе'),
+    ('Closed', 'Риск устранён'),
+    ('Cancelled', 'Отменена')
+ON CONFLICT (code) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS service_accounts (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     sam_account_name varchar(64) NOT NULL UNIQUE,
@@ -21,9 +45,8 @@ CREATE TABLE IF NOT EXISTS users (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     login varchar(50) NOT NULL UNIQUE,
     full_name varchar(150) NOT NULL,
-    role varchar(20) NOT NULL,
-    password_hash varchar NOT NULL,
-    CONSTRAINT users_role_check CHECK (role IN ('Analyst', 'Coordinator', 'SysAdmin'))
+    role varchar(20) NOT NULL REFERENCES roles (code),
+    password_hash varchar NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS risk_tasks (
@@ -31,7 +54,7 @@ CREATE TABLE IF NOT EXISTS risk_tasks (
     number varchar(20) NOT NULL UNIQUE,
     title varchar(80) NOT NULL,
     description varchar(500) NOT NULL,
-    status varchar(20) NOT NULL DEFAULT 'New',
+    status varchar(20) NOT NULL DEFAULT 'New' REFERENCES statuses (code),
     service_account_id integer NOT NULL REFERENCES service_accounts (id),
     created_by_user_id integer NOT NULL REFERENCES users (id),
     assignee_user_id integer REFERENCES users (id),
@@ -40,8 +63,6 @@ CREATE TABLE IF NOT EXISTS risk_tasks (
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT risk_tasks_status_check
-        CHECK (status IN ('New', 'InProgress', 'Closed', 'Cancelled')),
     CONSTRAINT risk_tasks_title_check CHECK (char_length(btrim(title)) BETWEEN 5 AND 80),
     CONSTRAINT risk_tasks_description_check CHECK (char_length(btrim(description)) BETWEEN 10 AND 500),
     CONSTRAINT risk_tasks_assignee_check
@@ -51,6 +72,22 @@ CREATE TABLE IF NOT EXISTS risk_tasks (
     CONSTRAINT risk_tasks_closed_result_check
         CHECK (status <> 'Closed' OR NULLIF(btrim(result), '') IS NOT NULL)
 );
+
+-- CREATE TABLE IF NOT EXISTS пропускает таблицы из исходной схемы ЛР9.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid = 'users'::regclass AND conname = 'users_role_fkey') THEN
+        ALTER TABLE users ADD CONSTRAINT users_role_fkey FOREIGN KEY (role) REFERENCES roles (code);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid = 'risk_tasks'::regclass AND conname = 'risk_tasks_status_fkey') THEN
+        ALTER TABLE risk_tasks ADD CONSTRAINT risk_tasks_status_fkey FOREIGN KEY (status) REFERENCES statuses (code);
+    END IF;
+END $$;
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE risk_tasks DROP CONSTRAINT IF EXISTS risk_tasks_status_check;
 
 CREATE TABLE IF NOT EXISTS task_history (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

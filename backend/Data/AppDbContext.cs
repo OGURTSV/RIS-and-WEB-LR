@@ -20,10 +20,35 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("public");
+        ConfigureLookups(modelBuilder);
         ConfigureAccounts(modelBuilder);
         ConfigureUsers(modelBuilder);
         ConfigureTasks(modelBuilder);
         ConfigureHistory(modelBuilder);
+    }
+
+    private static void ConfigureLookups(ModelBuilder modelBuilder)
+    {
+        var role = modelBuilder.Entity<Role>();
+        role.ToTable("roles");
+        role.HasKey(r => r.Code).HasName("roles_pkey");
+        role.Property(r => r.Code).HasColumnName("code").HasConversion<string>().HasMaxLength(20).ValueGeneratedNever();
+        role.Property(r => r.Name).HasColumnName("name").HasMaxLength(80);
+        role.HasData(
+            new Role(UserRole.Analyst, "Аналитик ИБ"),
+            new Role(UserRole.Coordinator, "Координатор"),
+            new Role(UserRole.SysAdmin, "Системный администратор"));
+
+        var status = modelBuilder.Entity<TaskStatusEntry>();
+        status.ToTable("statuses");
+        status.HasKey(s => s.Code).HasName("statuses_pkey");
+        status.Property(s => s.Code).HasColumnName("code").HasConversion<string>().HasMaxLength(20).ValueGeneratedNever();
+        status.Property(s => s.Name).HasColumnName("name").HasMaxLength(80);
+        status.HasData(
+            new TaskStatusEntry(RiskTaskStatus.New, "Зарегистрирована"),
+            new TaskStatusEntry(RiskTaskStatus.InProgress, "В работе"),
+            new TaskStatusEntry(RiskTaskStatus.Closed, "Риск устранён"),
+            new TaskStatusEntry(RiskTaskStatus.Cancelled, "Отменена"));
     }
 
     private static void ConfigureAccounts(ModelBuilder modelBuilder)
@@ -49,8 +74,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     private static void ConfigureUsers(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<User>();
-        user.ToTable("users", table =>
-            table.HasCheckConstraint("users_role_check", "role IN ('Analyst', 'Coordinator', 'SysAdmin')"));
+        user.ToTable("users");
+        user.HasOne<Role>().WithMany().HasForeignKey(u => u.Role)
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("users_role_fkey");
         user.HasKey(u => u.Id).HasName("users_pkey");
         user.Property(u => u.Id).HasColumnName("id").UseIdentityAlwaysColumn();
         user.Property(u => u.Login).HasColumnName("login").HasMaxLength(50).IsRequired();
@@ -65,8 +91,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         var task = modelBuilder.Entity<RiskTask>();
         task.ToTable("risk_tasks", table =>
         {
-            table.HasCheckConstraint("risk_tasks_status_check",
-                "status IN ('New', 'InProgress', 'Closed', 'Cancelled')");
             table.HasCheckConstraint("risk_tasks_title_check", "char_length(btrim(title)) BETWEEN 5 AND 80");
             table.HasCheckConstraint("risk_tasks_description_check",
                 "char_length(btrim(description)) BETWEEN 10 AND 500");
@@ -92,6 +116,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         task.Property(t => t.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
         task.Property(t => t.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+        task.HasOne<TaskStatusEntry>().WithMany().HasForeignKey(t => t.Status)
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("risk_tasks_status_fkey");
         task.HasOne(t => t.ServiceAccount).WithMany().HasForeignKey(t => t.ServiceAccountId)
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("risk_tasks_service_account_id_fkey");
         task.HasOne(t => t.CreatedByUser).WithMany().HasForeignKey(t => t.CreatedByUserId)

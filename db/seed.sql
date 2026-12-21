@@ -2,6 +2,19 @@ BEGIN;
 
 SET LOCAL TIME ZONE 'UTC';
 
+INSERT INTO roles (code, name) VALUES
+    ('Analyst', 'Аналитик ИБ'),
+    ('Coordinator', 'Координатор'),
+    ('SysAdmin', 'Системный администратор')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO statuses (code, name) VALUES
+    ('New', 'Зарегистрирована'),
+    ('InProgress', 'В работе'),
+    ('Closed', 'Риск устранён'),
+    ('Cancelled', 'Отменена')
+ON CONFLICT (code) DO NOTHING;
+
 INSERT INTO service_accounts (
     sam_account_name, owner_name, related_systems, is_privileged,
     password_never_expires, is_gmsa_compatible, is_enabled,
